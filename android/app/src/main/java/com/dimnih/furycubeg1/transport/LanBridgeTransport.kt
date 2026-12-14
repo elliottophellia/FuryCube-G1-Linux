@@ -22,7 +22,7 @@ data class DiscoveredBridge(
 )
 
 /**
- * Talks to `furycube-g11 serve` running on the Linux PC.
+ * Talks to `furycube-g1 serve` running on the Linux PC.
  *
  * Works seamlessly on both physical Android devices (over Wi-Fi) and the Android
  * Emulator via the host loopback gateway (`10.0.2.2:8765`).

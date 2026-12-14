@@ -9,7 +9,7 @@ import java.io.File
 
 /** Persists profiles and macros in JSON compatible with the Linux desktop tool (`schema_version = 2`). */
 class ProfileRepository(context: Context) {
-    private val prefs = context.getSharedPreferences("furycube_g11_prefs", Context.MODE_PRIVATE)
+    private val prefs = context.getSharedPreferences("furycube_g1_prefs", Context.MODE_PRIVATE)
     private val profilesDir = File(context.filesDir, "profiles").apply { mkdirs() }
     private val macrosFile = File(context.filesDir, "macros.json")
 

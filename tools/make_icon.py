@@ -34,7 +34,7 @@ font = QFont("DejaVu Sans")
 font.setPixelSize(88)
 font.setWeight(QFont.Weight.Bold)
 p.setFont(font)
-p.drawText(QRectF(120, 280, 272, 110), Qt.AlignmentFlag.AlignCenter, "G11")
+p.drawText(QRectF(120, 280, 272, 110), Qt.AlignmentFlag.AlignCenter, "G1")
 p.end()
 
 for target in (ROOT / "src/furycube_g1/assets/icon.png", ROOT / "packaging/furycube-g1.png"):
