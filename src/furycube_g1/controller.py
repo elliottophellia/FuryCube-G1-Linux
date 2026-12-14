@@ -233,15 +233,19 @@ class G1Controller:
         frame = build_read_block_frames(1, 0, self.link.chunk)[0]
         return parse_led_count(self._exchange(frame, SUBFN.READ_REGION))
 
-    def read_firmware_version(self) -> bytes:
+    def read_firmware_version(self) -> str:
         """Read the version exposed by the 8-byte feature report (report id 5).
 
         Works even when the configuration memory is unreachable, which makes
-        it the most reliable device probe.
+        it the most reliable device probe. The unit returns ``04 55 91 01``,
+        which encodes firmware ``5.9.1`` (high nibble per component).
         """
         if self.device is None:
             raise HidError("no device: call detect() first")
-        return self.device.get_feature(5, 8)
+        raw = self.device.get_feature(5, 8)
+        if len(raw) < 4 or raw[1:4] == b"\x00\x00\x00":
+            return "unknown"
+        return f"{raw[1] >> 4}.{raw[2] >> 4}.{raw[3]}"
 
     # -- settings round-trip ----------------------------------------------
 

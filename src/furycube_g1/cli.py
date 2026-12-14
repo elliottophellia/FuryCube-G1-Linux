@@ -87,8 +87,8 @@ def cmd_status(_args) -> int:
     )
     print(f"Link           : {link}")
     if version:
-        print(f"Firmware       : {version[1]:02x}.{version[2]:02x}.{version[3]:02x}")
-    state = "configured" if header["configured"] else "unconfigured (factory state)"
+        print(f"Firmware       : {version}")
+    state = "configured" if header.get("configured") else "unconfigured (factory state)"
     print(f"Config memory  : {state}")
     if version and not header["configured"]:
         print("  The mouse responds but holds no saved profile; the vendor app")

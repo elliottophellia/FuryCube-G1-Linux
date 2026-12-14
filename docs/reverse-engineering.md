@@ -51,6 +51,24 @@ The vendor app ships as an installable directory (no Inno Setup extraction neede
 5. **Encode what was learned as tests** (`tests/test_protocol.py`) so regressions are caught without
    hardware.
 
+## Limits of this analysis
+
+The frame protocol above was confirmed directly against the device (ready probe, header read,
+region reads, settings writes and the firmware read all behave as documented) **without** capturing
+the vendor application's own traffic:
+
+* `G1 MOUSE.exe` is a 32-bit PE, and this analysis host has no `wine32` loader (only `wine64`), so
+  the app cannot be launched under Wine here.
+* usbmon capture additionally requires root, and the unit under test is unconfigured — the vendor
+  app itself refuses to configure such units (message `0xD05(0)`), so a capture would show little
+  more than its read traffic.
+* Everything known about the write side therefore comes from the IDA analysis of the report
+  builders (call graph from each UI handler down to the frame construction), which has been
+  cross-checked against the live echo of every accepted frame.
+
+Capturing the vendor app on a machine with wine32 and root remains a useful sanity check for the
+write side, but it is not required for the reads this suite performs.
+
 ## Notable discoveries
 
 | Finding | How it surfaced |
