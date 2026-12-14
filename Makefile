@@ -19,7 +19,7 @@ format:  ## Auto-format
 	python3 -m ruff format src tests tools
 
 run:  ## Launch the GUI from the source tree
-	PYTHONPATH=src python3 -m furycube_g11.gui
+	PYTHONPATH=src python3 -m furycube_g1.gui
 
 banner:  ## Regenerate docs/banner.png from the real GUI
 	PYTHONPATH=src python3 tools/make_banner.py

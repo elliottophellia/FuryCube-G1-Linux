@@ -1,4 +1,4 @@
-"""Constant lookup tables of the FuryCube G11 HID protocol.
+"""Constant lookup tables of the FuryCube G1 HID protocol.
 
 Every value here was reverse-engineered from the vendor application and
 verified against a live mouse. See ``docs/protocol.md``.

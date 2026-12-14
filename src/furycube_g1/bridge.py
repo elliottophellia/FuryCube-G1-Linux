@@ -2,8 +2,8 @@
 
 Run via CLI::
 
-    furycube-g11 serve --host 0.0.0.0 --port 8765
-    furycube-g11 serve --pin 1234
+    furycube-g1 serve --host 0.0.0.0 --port 8765
+    furycube-g1 serve --pin 1234
 """
 
 from __future__ import annotations
@@ -18,11 +18,11 @@ from typing import Any
 from urllib.parse import urlparse
 
 from . import __version__
-from .controller import G11Controller
+from .controller import G1Controller
 from .hid.device import HidError
 from .input_daemon import start_daemon
 from .protocol import (
-    G11Settings,
+    G1Settings,
     MacroDef,
     build_button_map_packet,
     build_dpi_sensor_packet,
@@ -31,14 +31,14 @@ from .protocol import (
 
 DEFAULT_BRIDGE_PORT = 8765
 DEFAULT_DISCOVERY_PORT = 8766
-DISCOVERY_MAGIC = b"FURYCUBE_G11_DISCOVER_V1"
+DISCOVERY_MAGIC = b"FURYCUBE_G1_DISCOVER_V1"
 
 
 @dataclass
 class BridgeState:
     """Thread-safe shared state exposed by the HTTP server."""
 
-    controller: G11Controller = field(default_factory=G11Controller)
+    controller: G1Controller = field(default_factory=G1Controller)
     pin: str | None = None
     lock: threading.Lock = field(default_factory=threading.Lock)
     battery_percent: int | None = None
@@ -50,7 +50,7 @@ class BridgeState:
         with self.lock:
             info = self.controller.detect()
             return {
-                "service": "furycube-g11-bridge",
+                "service": "furycube-g1-bridge",
                 "version": __version__,
                 "connected": info is not None,
                 "device": (
@@ -101,7 +101,7 @@ class BridgeState:
             }
 
 
-def _packet_preview(cfg: G11Settings) -> dict[str, str]:
+def _packet_preview(cfg: G1Settings) -> dict[str, str]:
     """Return hex strings of the primary outgoing packets for diagnostics."""
     return {
         "report_0x04": build_dpi_sensor_packet(cfg).hex(" "),
@@ -216,7 +216,7 @@ def make_handler(state: BridgeState) -> type[BaseHTTPRequestHandler]:
                     profile_name = (
                         str(body.get("profile") or state.active_profile).strip() or "Default"
                     )
-                    cfg = G11Settings.from_dict(body.get("settings", body))
+                    cfg = G1Settings.from_dict(body.get("settings", body))
                     include_buttons = bool(body.get("include_buttons", True))
                     with state.lock:
                         state.active_profile = profile_name
@@ -314,7 +314,7 @@ def _discovery_loop(
                 health = state.health_payload()
                 reply = json.dumps(
                     {
-                        "service": "furycube-g11-bridge",
+                        "service": "furycube-g1-bridge",
                         "hostname": hostname,
                         "port": http_port,
                         "connected": health["connected"],
@@ -331,10 +331,10 @@ def create_bridge_server(
     host: str = "0.0.0.0",
     port: int = DEFAULT_BRIDGE_PORT,
     pin: str | None = None,
-    controller: G11Controller | None = None,
+    controller: G1Controller | None = None,
 ) -> tuple[ThreadingHTTPServer, BridgeState]:
     """Instantiate the HTTP server and its shared state (useful in tests)."""
-    state = BridgeState(controller=controller or G11Controller(), pin=pin)
+    state = BridgeState(controller=controller or G1Controller(), pin=pin)
     server = ThreadingHTTPServer((host, port), make_handler(state))
     return server, state
 
@@ -361,7 +361,7 @@ def serve_forever(
         if health["device"]
         else "not detected (waiting for dongle)"
     )
-    print(f"FuryCube G11 Android Bridge v{__version__}")
+    print(f"FuryCube G1 Android Bridge v{__version__}")
     print(f"  HTTP API  : http://{host}:{port}")
     print(f"  Discovery : UDP port {discovery_port}")
     print(f"  Mouse     : {dev_desc}")

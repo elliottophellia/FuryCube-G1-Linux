@@ -1,4 +1,4 @@
-"""Allow ``python -m furycube_g11`` to run the command line tool."""
+"""Allow ``python -m furycube_g1`` to run the command line tool."""
 
 import sys
 

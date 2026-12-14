@@ -14,15 +14,15 @@ sys.path.insert(0, str(ROOT / "src"))
 
 from PyQt6.QtWidgets import QApplication  # noqa: E402
 
-from furycube_g11.controller import G11Controller  # noqa: E402
-from furycube_g11.gui import FuryCubeHubWindow  # noqa: E402
-from furycube_g11.gui.theme import PRO_STYLESHEET  # noqa: E402
+from furycube_g1.controller import G1Controller  # noqa: E402
+from furycube_g1.gui import FuryCubeHubWindow  # noqa: E402
+from furycube_g1.gui.theme import PRO_STYLESHEET  # noqa: E402
 
 PAGES = ["buttons", "dpi", "performance", "lighting", "macros"]
 
 app = QApplication([])
 app.setStyleSheet(PRO_STYLESHEET)
-win = FuryCubeHubWindow(G11Controller(Path(tempfile.mkdtemp())), auto_sync=False)
+win = FuryCubeHubWindow(G1Controller(Path(tempfile.mkdtemp())), auto_sync=False)
 win.resize(1180, 780)
 win.show()
 out = ROOT / "docs" / "screenshots"

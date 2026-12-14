@@ -1,4 +1,4 @@
-"""Command line interface (``furycube-g11``).
+"""Command line interface (``furycube-g1``).
 
 Sub-commands::
 
@@ -9,7 +9,7 @@ Sub-commands::
     probe      list hidraw nodes and their report descriptors
     monitor    dump raw input reports from a hidraw node
 
-The GUI is a separate entry point: ``furycube-g11-hub``.
+The GUI is a separate entry point: ``furycube-g1-hub``.
 """
 
 from __future__ import annotations
@@ -18,7 +18,7 @@ import argparse
 import sys
 
 from . import __version__
-from .controller import G11Controller
+from .controller import G1Controller
 from .hid.descriptor import hexdump
 from .protocol import BUTTON_ACTIONS, LIGHT_MODES
 
@@ -60,7 +60,7 @@ def _print_device(info, show_raw: bool) -> None:
 
 
 def cmd_probe(args) -> int:
-    """List hidraw nodes (G11 only unless ``--all``)."""
+    """List hidraw nodes (G1 only unless ``--all``)."""
     from .hid.device import IS_LINUX, enumerate_devices
 
     if not IS_LINUX:
@@ -70,7 +70,7 @@ def cmd_probe(args) -> int:
     devices = enumerate_devices(only_g11=not args.all)
     if not devices:
         print(
-            "No G11 detected.\n"
+            "No G1 detected.\n"
             "Plug in the dongle, check `ls -l /dev/hidraw*`, and install the udev rule\n"
             "(sudo ./packaging/install.sh) if the nodes are not readable.",
             file=sys.stderr,
@@ -96,10 +96,10 @@ def cmd_status(_args) -> int:
     """Print the live configuration read back from the mouse."""
     from .hid.device import HidError
 
-    ctrl = G11Controller()
+    ctrl = G1Controller()
     info = ctrl.detect()
     if info is None:
-        print("error: FuryCube G11 not detected.", file=sys.stderr)
+        print("error: FuryCube G1 not detected.", file=sys.stderr)
         return 1
     try:
         cfg = ctrl.read_from_device()
@@ -144,7 +144,7 @@ def cmd_reset(_args) -> int:
     """Restore factory defaults on the mouse and in the Default profile."""
     from .hid.device import HidError
 
-    ctrl = G11Controller()
+    ctrl = G1Controller()
     try:
         cfg = ctrl.factory_reset_device()
         ctrl.save_profile("Default", cfg)
@@ -160,7 +160,7 @@ def cmd_set(args) -> int:
     from .hid.device import HidError
     from .input_daemon import start_daemon
 
-    ctrl = G11Controller()
+    ctrl = G1Controller()
     try:
         cfg = ctrl.read_from_device(ctrl.load_profile("Default"))
     except HidError:
@@ -192,7 +192,7 @@ def cmd_set(args) -> int:
     except HidError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
-    print("Settings written to the FuryCube G11.")
+    print("Settings written to the FuryCube G1.")
     return 0
 
 
@@ -266,8 +266,8 @@ def cmd_serve(args) -> int:
 def build_parser() -> argparse.ArgumentParser:
     """Create the argument parser."""
     parser = argparse.ArgumentParser(
-        prog="furycube-g11",
-        description="Open-source configuration tool for the FuryCube G11 gaming mouse.",
+        prog="furycube-g1",
+        description="Open-source configuration tool for the FuryCube G1 gaming mouse.",
     )
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     sub = parser.add_subparsers(dest="cmd", required=True)
@@ -308,7 +308,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.set_defaults(func=cmd_scrolld)
 
     p = sub.add_parser("probe", help="list hidraw nodes and report descriptors")
-    p.add_argument("--all", action="store_true", help="show every device, not only the G11")
+    p.add_argument("--all", action="store_true", help="show every device, not only the G1")
     p.add_argument("--raw", action="store_true", help="include the raw report descriptor")
     p.set_defaults(func=cmd_probe)
 
@@ -329,7 +329,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
-    """Entry point of the ``furycube-g11`` command."""
+    """Entry point of the ``furycube-g1`` command."""
     args = build_parser().parse_args(argv)
     return args.func(args)
 

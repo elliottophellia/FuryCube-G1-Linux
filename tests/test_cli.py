@@ -2,8 +2,8 @@
 
 import pytest
 
-from furycube_g11 import __version__
-from furycube_g11.cli import build_parser
+from furycube_g1 import __version__
+from furycube_g1.cli import build_parser
 
 
 def test_version_flag(capsys):

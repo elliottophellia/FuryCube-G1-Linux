@@ -1,4 +1,4 @@
-"""Entry point for ``python -m furycube_g11.gui``."""
+"""Entry point for ``python -m furycube_g1.gui``."""
 
 import sys
 

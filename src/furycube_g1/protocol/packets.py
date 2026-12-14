@@ -7,7 +7,7 @@ All builders return ready-to-send ``bytes``. Reports ``0x04``, ``0x05``,
 from __future__ import annotations
 
 from .encoding import checksum16_be, dpi_to_index, encode_dpi_index
-from .models import G11Settings, MacroDef
+from .models import G1Settings, MacroDef
 from .tables import BUTTON_ACTIONS, POLLING_RATE_CODES, SOFT_FIRE_KEY
 
 
@@ -21,7 +21,7 @@ def build_query_packet(report_id: int, length: int, sub: int = 1) -> bytes:
     return bytes([0xA0, report_id & 0xFF, length & 0xFF, sub & 0xFF, 0x00, 0x00, 0x00, 0x00])
 
 
-def build_dpi_sensor_packet(cfg: G11Settings) -> bytes:
+def build_dpi_sensor_packet(cfg: G1Settings) -> bytes:
     """Report 0x04 (56 byte): DPI 8 stage + warna DPI + LOD/Ripple/AngleSnap/MotionSync."""
     buf = bytearray(56)
     buf[0] = 0x04
@@ -63,7 +63,7 @@ def build_dpi_sensor_packet(cfg: G11Settings) -> bytes:
     return bytes(buf)
 
 
-def build_light_debounce_packet(cfg: G11Settings) -> bytes:
+def build_light_debounce_packet(cfg: G1Settings) -> bytes:
     """Report 0x05 (15 byte): 12 mode Lighting, Brightness, Speed, Sleep, Deep Sleep, Debounce.
 
     Sesuai FUN_0042ba80 (lines 5131-5157) & FUN_0041f9e0:

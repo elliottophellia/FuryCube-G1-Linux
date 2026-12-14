@@ -1,11 +1,11 @@
-"""Pure-Python implementation of the FuryCube G11 HID protocol (no I/O).
+"""Pure-Python implementation of the FuryCube G1 HID protocol (no I/O).
 
 Everything in this package is side-effect free, so it can be unit-tested
-without hardware. Hardware access lives in :mod:`furycube_g11.hid`.
+without hardware. Hardware access lives in :mod:`furycube_g1.hid`.
 """
 
 from .encoding import checksum16_be, decode_dpi_bytes, dpi_to_index, encode_dpi_index, index_to_dpi
-from .models import G11Settings, MacroDef, MacroStep, TelemetryEvent
+from .models import G1Settings, MacroDef, MacroStep, TelemetryEvent
 from .packets import (
     build_button_map_packet,
     build_dpi_sensor_packet,
@@ -37,7 +37,7 @@ from .tables import (
 __all__ = [
     "BUTTON_ACTIONS",
     "DEFAULT_BUTTON_IDS",
-    "G11Settings",
+    "G1Settings",
     "HID_KEYCODES",
     "HID_KEYNAMES",
     "LIGHT_MODES",

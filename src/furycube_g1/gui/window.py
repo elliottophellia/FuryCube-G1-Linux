@@ -40,7 +40,7 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
-from ..controller import G11Controller
+from ..controller import G1Controller
 from ..protocol import (
     BUTTON_ACTIONS,
     DEFAULT_BUTTON_IDS,
@@ -48,7 +48,7 @@ from ..protocol import (
     HID_KEYNAMES,
     LIGHT_MODES,
     POLLING_RATES_HZ,
-    G11Settings,
+    G1Settings,
     MacroDef,
     MacroStep,
 )
@@ -74,10 +74,10 @@ def _snap_dpi(val: int) -> int:
 
 
 class FuryCubeHubWindow(QMainWindow):
-    def __init__(self, controller: G11Controller | None = None, auto_sync: bool = True):
+    def __init__(self, controller: G1Controller | None = None, auto_sync: bool = True):
         super().__init__()
-        self.controller = controller or G11Controller()
-        self.settings = G11Settings()
+        self.controller = controller or G1Controller()
+        self.settings = G1Settings()
         self.macros: list[MacroDef] = self._ensure_eight_macros(self.controller.load_macros())
         self._current_macro_idx = 0
         self._loading_ui = False
@@ -85,7 +85,7 @@ class FuryCubeHubWindow(QMainWindow):
         self._battery_pct: int | None = None
         self._charging: bool = False
 
-        self.setWindowTitle("FURYCUBE HUB — G11 (Linux)")
+        self.setWindowTitle("FURYCUBE HUB — G1 (Linux)")
         self.resize(1240, 800)
         icon_path = ASSETS_DIR / "icon.png"
         if icon_path.is_file():
@@ -1118,7 +1118,7 @@ class FuryCubeHubWindow(QMainWindow):
         path, _ = QFileDialog.getOpenFileName(self, "Import Profile", "", "JSON (*.json)")
         if path:
             data = json.loads(Path(path).read_text(encoding="utf-8"))
-            self.settings = G11Settings.from_dict(data)
+            self.settings = G1Settings.from_dict(data)
             self._load_settings_to_ui(self.settings)
             self._on_ui_changed()
 
@@ -1134,7 +1134,7 @@ class FuryCubeHubWindow(QMainWindow):
             return
         ans = QMessageBox.question(
             self,
-            "Factory Reset FuryCube G11",
+            "Factory Reset FuryCube G1",
             "Restore all buttons, DPI, sensor and lighting settings on the mouse to factory defaults?",
         )
         if ans != QMessageBox.StandardButton.Yes:
@@ -1147,14 +1147,14 @@ class FuryCubeHubWindow(QMainWindow):
         )
         self._worker.start()
 
-    def _on_factory_reset_done(self, cfg: G11Settings) -> None:
+    def _on_factory_reset_done(self, cfg: G1Settings) -> None:
         self._set_busy(False)
         self.settings = cfg
         self._load_settings_to_ui(cfg)
         name = self.profile_combo.currentText()
         if name:
             self.controller.save_profile(name, cfg)
-        self.toast_lbl.setText("Factory reset applied to FuryCube G11.")
+        self.toast_lbl.setText("Factory reset applied to FuryCube G1.")
         QMessageBox.information(
             self, "Factory Reset Complete", "The mouse was restored to factory defaults."
         )
@@ -1193,7 +1193,7 @@ class FuryCubeHubWindow(QMainWindow):
         fg = "#000000" if (r * 0.299 + g * 0.587 + b * 0.114) > 150 else "#ffffff"
         btn.setStyleSheet(f"background-color: rgb({r},{g},{b}); color: {fg}; border-radius: 6px;")
 
-    def _load_settings_to_ui(self, cfg: G11Settings) -> None:
+    def _load_settings_to_ui(self, cfg: G1Settings) -> None:
         self._loading_ui = True
         for i in range(8):
             self.dpi_checks[i].setChecked(cfg.dpi_enabled[i])
@@ -1333,30 +1333,30 @@ class FuryCubeHubWindow(QMainWindow):
     def _sync_from_device(self, silent: bool = False) -> None:
         if self._worker is not None and self._worker.isRunning():
             return
-        base_snapshot = G11Settings.from_dict(self.settings.to_dict())
+        base_snapshot = G1Settings.from_dict(self.settings.to_dict())
         self._set_busy(True, "Syncing from mouse...")
         self._worker = DeviceWorker(lambda: self.controller.read_from_device(base_snapshot))
         self._worker.finished_ok.connect(lambda cfg: self._on_sync_done(cfg, silent))
         self._worker.failed.connect(lambda err: self._on_worker_error("Sync Failed", err, silent))
         self._worker.start()
 
-    def _on_sync_done(self, cfg: G11Settings, silent: bool) -> None:
+    def _on_sync_done(self, cfg: G1Settings, silent: bool) -> None:
         self._set_busy(False)
         self.settings = cfg
         self._load_settings_to_ui(cfg)
         name = self.profile_combo.currentText()
         if name:
             self.controller.save_profile(name, cfg)
-        self.toast_lbl.setText("Synced active settings from FuryCube G11.")
+        self.toast_lbl.setText("Synced active settings from FuryCube G1.")
         if not silent:
             QMessageBox.information(
-                self, "Sync Complete", "The active configuration was read from the FuryCube G11."
+                self, "Sync Complete", "The active configuration was read from the FuryCube G1."
             )
 
     def _apply_to_device(self) -> None:
         if self._worker is not None and self._worker.isRunning():
             return
-        snapshot = G11Settings.from_dict(self.settings.to_dict())
+        snapshot = G1Settings.from_dict(self.settings.to_dict())
         self._set_busy(True, "Applying to mouse...")
 
         def _do_apply() -> bool:
@@ -1383,7 +1383,7 @@ class FuryCubeHubWindow(QMainWindow):
             self.scroll_status_lbl.setText(
                 f"Scroll boost {'aktif x' + str(mult) if mult > 1 else 'mati (normal)'}"
             )
-        self.toast_lbl.setText("Settings applied to FuryCube G11.")
+        self.toast_lbl.setText("Settings applied to FuryCube G1.")
         self._set_dirty(False)
         self.dirty_lbl.setText("✓ Saved to mouse")
 

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from .encoding import checksum16_be, decode_dpi_bytes
-from .models import G11Settings, TelemetryEvent
+from .models import G1Settings, TelemetryEvent
 from .tables import BUTTON_ACTIONS, POLLING_RATES_HZ, SOFT_FIRE_KEY
 
 
@@ -20,11 +20,11 @@ def parse_polling_rate_response(buf: bytes) -> tuple[int, int]:
     return POLLING_RATES_HZ.get(idx, 1000), hs
 
 
-def parse_dpi_sensor_response(buf: bytes, cfg: G11Settings | None = None) -> G11Settings:
-    """Decode a report 0x04 response (56 bytes) into :class:`G11Settings`."""
+def parse_dpi_sensor_response(buf: bytes, cfg: G1Settings | None = None) -> G1Settings:
+    """Decode a report 0x04 response (56 bytes) into :class:`G1Settings`."""
     if len(buf) < 48:
         raise ValueError(f"Respons DPI/sensor terlalu pendek: {len(buf)} byte")
-    out = cfg or G11Settings()
+    out = cfg or G1Settings()
     p = buf[2:]
     out.lod_mm = 1 if ((p[0] >> 4) & 0x0F) == 0 else 2
     out.ripple_control = bool(p[0] & 0x0F)
@@ -47,11 +47,11 @@ def parse_dpi_sensor_response(buf: bytes, cfg: G11Settings | None = None) -> G11
     return out
 
 
-def parse_light_response(buf: bytes, cfg: G11Settings | None = None) -> G11Settings:
+def parse_light_response(buf: bytes, cfg: G1Settings | None = None) -> G1Settings:
     """Dekode respons Report 0x05 (15 byte) sesuai FUN_0041f9e0."""
     if len(buf) < 10:
         raise ValueError(f"Respons lighting terlalu pendek: {len(buf)} byte")
-    out = cfg or G11Settings()
+    out = cfg or G1Settings()
     p = buf[2:]
     out.light_mode = min(11, (p[0] >> 4) & 0x0F)
     out.light_speed = max(4, min(8, 9 - (p[1] & 0x0F)))
@@ -68,7 +68,7 @@ _BYTES_TO_BUTTON_ID: dict[tuple[int, int, int], int] = {
 }
 
 
-def parse_button_map_response(buf: bytes, cfg: G11Settings | None = None) -> G11Settings:
+def parse_button_map_response(buf: bytes, cfg: G1Settings | None = None) -> G1Settings:
     """Decode a report 0x08 response (59 bytes), verifying its 16-bit checksum."""
     if len(buf) < 58 or buf[0] != 0x08:
         raise ValueError("Invalid report 0x08 response")
@@ -76,7 +76,7 @@ def parse_button_map_response(buf: bytes, cfg: G11Settings | None = None) -> G11
     if (buf[56], buf[57]) != (hi, lo):
         raise ValueError(f"Report 0x08 checksum mismatch: {(buf[56], buf[57])} != {(hi, lo)}")
 
-    out = cfg or G11Settings()
+    out = cfg or G1Settings()
     p = buf[2:]
     buttons: list[int] = []
     for i in range(18):

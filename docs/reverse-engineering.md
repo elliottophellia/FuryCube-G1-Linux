@@ -38,7 +38,7 @@ FuryCube models. The result of the analysis is the [protocol reference](protocol
 5. **Verify on hardware** using only reads first, then writes of known-good values:
    * `HIDIOCGRDESC` to map the dongle's four interfaces and find the vendor feature channel;
    * write a report, then read it back through the query/`GetFeature` exchange and compare;
-   * `furycube-g11 monitor` / `evtest` to watch what each button really emits.
+   * `furycube-g1 monitor` / `evtest` to watch what each button really emits.
 6. **Encode what was learned as tests** (`tests/test_protocol.py`) so regressions are caught without
    hardware.
 
@@ -54,7 +54,7 @@ FuryCube models. The result of the analysis is the [protocol reference](protocol
 
 ## Reproducing for another model
 
-1. Plug the device in, run `furycube-g11 probe --all --raw` and note VID/PID and feature reports.
+1. Plug the device in, run `furycube-g1 probe --all --raw` and note VID/PID and feature reports.
 2. Unpack the vendor installer and look for the `MS_<n>` page whose strings match your model
    (`option_device_<n>` in `main.xml`).
 3. Decompile that class and compare it with the G11 report builders; most models share the framing.

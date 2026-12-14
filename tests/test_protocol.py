@@ -2,10 +2,10 @@
 
 import pytest
 
-from furycube_g11.protocol import (
+from furycube_g1.protocol import (
     BUTTON_ACTIONS,
     DEFAULT_BUTTON_IDS,
-    G11Settings,
+    G1Settings,
     MacroDef,
     MacroStep,
     build_button_map_packet,
@@ -55,7 +55,7 @@ class TestPackets:
         assert build_query_packet(0x04, 0x38, 1) == bytes([0xA0, 0x04, 0x38, 0x01, 0, 0, 0, 0])
 
     def test_dpi_sensor_roundtrip(self):
-        cfg = G11Settings(
+        cfg = G1Settings(
             dpi_stages=[400, 800, 1600, 3200, 6400, 12000, 16000, 22000],
             active_dpi_stage=3,
             lod_mm=2,
@@ -75,7 +75,7 @@ class TestPackets:
         assert parsed.dpi_stages == cfg.dpi_stages
 
     def test_light_roundtrip(self):
-        cfg = G11Settings(
+        cfg = G1Settings(
             light_mode=1,
             light_color=(10, 20, 30),
             light_brightness=7,
@@ -173,14 +173,14 @@ class TestMacroAndTelemetry:
 
 class TestSettings:
     def test_dict_roundtrip(self):
-        cfg = G11Settings(scroll_multiplier=5, fire_delay_ms=10, polling_rate_hz=500)
-        back = G11Settings.from_dict(cfg.to_dict())
+        cfg = G1Settings(scroll_multiplier=5, fire_delay_ms=10, polling_rate_hz=500)
+        back = G1Settings.from_dict(cfg.to_dict())
         assert back.to_dict() == cfg.to_dict()
 
     def test_v1_profile_is_migrated(self):
-        cfg = G11Settings.from_dict({"buttons": [0, 52, 2, 3, 4, 5, 6, 7]})
+        cfg = G1Settings.from_dict({"buttons": [0, 52, 2, 3, 4, 5, 6, 7]})
         assert cfg.buttons == DEFAULT_BUTTON_IDS
 
     def test_always_one_stage_enabled(self):
-        cfg = G11Settings.from_dict({"dpi_enabled": [False] * 8})
+        cfg = G1Settings.from_dict({"dpi_enabled": [False] * 8})
         assert any(cfg.dpi_enabled)

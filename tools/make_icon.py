@@ -37,6 +37,6 @@ p.setFont(font)
 p.drawText(QRectF(120, 280, 272, 110), Qt.AlignmentFlag.AlignCenter, "G11")
 p.end()
 
-for target in (ROOT / "src/furycube_g11/assets/icon.png", ROOT / "packaging/furycube-g11.png"):
+for target in (ROOT / "src/furycube_g1/assets/icon.png", ROOT / "packaging/furycube-g1.png"):
     img.save(str(target))
     print(target)

@@ -1,6 +1,6 @@
 """Data models: the full mouse configuration, macros and telemetry events.
 
-``G11Settings`` is the single source of truth shared by the GUI, the CLI and
+``G1Settings`` is the single source of truth shared by the GUI, the CLI and
 the controller. It is JSON-serialisable (``to_dict`` / ``from_dict``) so that
 profiles can be stored on disk and migrated between schema versions.
 """
@@ -80,8 +80,8 @@ class TelemetryEvent:
 
 
 @dataclass
-class G11Settings:
-    """Konfigurasi lengkap FuryCube G11 (100% setara struct profil CMS_2_Page / FUN_0042de80)."""
+class G1Settings:
+    """Konfigurasi lengkap FuryCube G1 (100% setara struct profil CMS_2_Page / FUN_0042de80)."""
 
     dpi_stages: list[int] = field(default_factory=lambda: list(DEFAULT_DPI_VALUES))
     dpi_enabled: list[bool] = field(default_factory=lambda: list(DEFAULT_DPI_ENABLED))
@@ -147,7 +147,7 @@ class G11Settings:
         }
 
     @classmethod
-    def from_dict(cls, data: dict[str, Any]) -> G11Settings:
+    def from_dict(cls, data: dict[str, Any]) -> G1Settings:
         def _pad(seq: Iterable, length: int, default):
             out = list(seq)[:length]
             while len(out) < length:

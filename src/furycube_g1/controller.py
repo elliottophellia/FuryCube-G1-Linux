@@ -1,4 +1,4 @@
-"""High-level controller: device I/O, profiles and macros for the FuryCube G11."""
+"""High-level controller: device I/O, profiles and macros for the FuryCube G1."""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ from pathlib import Path
 
 from .hid.device import DeviceInfo, HidDevice, HidError, enumerate_devices, find_config_interface
 from .protocol import (
-    G11Settings,
+    G1Settings,
     MacroDef,
     TelemetryEvent,
     build_button_map_packet,
@@ -26,10 +26,10 @@ from .protocol import (
     parse_telemetry_report,
 )
 
-DEFAULT_CONFIG_DIR = Path.home() / ".config" / "furycube-g11"
+DEFAULT_CONFIG_DIR = Path.home() / ".config" / "furycube-g1"
 
 
-class G11Controller:
+class G1Controller:
     """Reads/writes mouse settings over hidraw and persists profiles and macros as JSON."""
 
     def __init__(self, config_dir: Path | None = None):
@@ -39,7 +39,7 @@ class G11Controller:
         self.device_info: DeviceInfo | None = None
 
     def detect(self) -> DeviceInfo | None:
-        """Locate the vendor-configuration hidraw node of an attached G11."""
+        """Locate the vendor-configuration hidraw node of an attached G1."""
         self.device_info = find_config_interface()
         if self.device_info is None:
             all_g11 = enumerate_devices(only_g11=True)
@@ -47,13 +47,13 @@ class G11Controller:
                 self.device_info = all_g11[0]
         return self.device_info
 
-    def read_from_device(self, base_cfg: G11Settings | None = None) -> G11Settings:
+    def read_from_device(self, base_cfg: G1Settings | None = None) -> G1Settings:
         """Read the active configuration from the mouse (reports 0x06, 0x04, 0x05 and, when its checksum is valid, 0x08)."""
         info = self.device_info or self.detect()
         if info is None:
-            raise HidError("FuryCube G11 not detected (or the udev rule is not installed).")
+            raise HidError("FuryCube G1 not detected (or the udev rule is not installed).")
 
-        cfg = G11Settings.from_dict(base_cfg.to_dict()) if base_cfg is not None else G11Settings()
+        cfg = G1Settings.from_dict(base_cfg.to_dict()) if base_cfg is not None else G1Settings()
         with HidDevice(info.path, writable=True) as dev:
 
             def _query(rid: int, length: int) -> bytes:
@@ -86,11 +86,11 @@ class G11Controller:
 
         return cfg
 
-    def apply_to_device(self, cfg: G11Settings, include_buttons: bool = True) -> None:
+    def apply_to_device(self, cfg: G1Settings, include_buttons: bool = True) -> None:
         """Write the configuration to the mouse with SetFeature (300 ms apart for the wireless link)."""
         info = self.device_info or self.detect()
         if info is None:
-            raise HidError("FuryCube G11 not detected (or the udev rule is not installed).")
+            raise HidError("FuryCube G1 not detected (or the udev rule is not installed).")
 
         # Safety guard: at least one button must remain Left Click, or the mouse becomes unusable
         buttons = list(cfg.buttons)
@@ -120,9 +120,9 @@ class G11Controller:
                 dev.set_feature(pkt)
                 time.sleep(0.3)
 
-    def factory_reset_device(self) -> G11Settings:
+    def factory_reset_device(self) -> G1Settings:
         """Restore every register to the vendor factory defaults."""
-        factory = G11Settings(soft_fire=False)
+        factory = G1Settings(soft_fire=False)
         self.apply_to_device(factory, include_buttons=True)
         return factory
 
@@ -130,7 +130,7 @@ class G11Controller:
         """Upload a macro to an onboard slot (three 64-byte chunks of report 0x09)."""
         info = self.device_info or self.detect()
         if info is None:
-            raise HidError("FuryCube G11 not detected.")
+            raise HidError("FuryCube G1 not detected.")
         chunks = build_macro_packets(macro_slot, macro)
         with HidDevice(info.path, writable=True) as dev:
             dev.set_feature(build_sync_packet())
@@ -162,21 +162,21 @@ class G11Controller:
         self.profiles_dir.mkdir(parents=True, exist_ok=True)
         names = sorted(p.stem for p in self.profiles_dir.glob("*.json"))
         if not names:
-            self.save_profile("Default", G11Settings())
+            self.save_profile("Default", G1Settings())
             names = ["Default"]
         return names
 
-    def load_profile(self, name: str) -> G11Settings:
+    def load_profile(self, name: str) -> G1Settings:
         path = self.profiles_dir / f"{name}.json"
         if not path.is_file():
-            return G11Settings()
+            return G1Settings()
         data = json.loads(path.read_text(encoding="utf-8"))
-        cfg = G11Settings.from_dict(data)
+        cfg = G1Settings.from_dict(data)
         if data.get("schema_version") != 2:
             self.save_profile(name, cfg)
         return cfg
 
-    def save_profile(self, name: str, cfg: G11Settings) -> Path:
+    def save_profile(self, name: str, cfg: G1Settings) -> Path:
         self.profiles_dir.mkdir(parents=True, exist_ok=True)
         path = self.profiles_dir / f"{name}.json"
         path.write_text(json.dumps(cfg.to_dict(), indent=2), encoding="utf-8")

@@ -25,7 +25,7 @@ from ..protocol import HID_KEYCODES, HID_KEYNAMES
 
 ASSETS_DIR = Path(__file__).resolve().parent.parent / "assets"
 
-# The 9 physical G11 controls and their hardware slot indices:
+# The 9 physical G1 controls and their hardware slot indices:
 # 0=Left(1), 1=Right(2), 2=Middle(3), 7=Forward(4), 6=Backward(5),
 # 3=DPI Cycle(6), 4=Fire(10), 16=Scroll Up(11), 17=Scroll Down(12)
 PRIMARY_BUTTON_SLOTS: list[tuple[int, str]] = [
@@ -135,7 +135,7 @@ class ShortcutDialog(QDialog):
 
 
 class MouseDiagram(QWidget):
-    """G11 photo with numbered, clickable button hotspots (flat style)."""
+    """G1 photo with numbered, clickable button hotspots (flat style)."""
 
     slotClicked = pyqtSignal(int)
 

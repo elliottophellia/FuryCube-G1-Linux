@@ -46,7 +46,7 @@ def _eviocgbit(ev: int, length: int) -> int:
 
 
 RUN_DIR = Path(os.environ.get("XDG_RUNTIME_DIR", "/tmp"))
-PID_FILE = RUN_DIR / "furycube-g11-scroll.pid"
+PID_FILE = RUN_DIR / "furycube-g1-scroll.pid"
 
 
 def find_mouse_event_node() -> str | None:
@@ -241,7 +241,7 @@ def start_daemon(multiplier: int, fire_ms: int = 0) -> bool:
     import json
     import subprocess
 
-    cfgp = Path.home() / ".config" / "furycube-g11" / "daemon.json"
+    cfgp = Path.home() / ".config" / "furycube-g1" / "daemon.json"
     cfgp.parent.mkdir(parents=True, exist_ok=True)
     cfgp.write_text(json.dumps({"multiplier": int(multiplier), "fire_ms": int(fire_ms)}))
     stop_daemon()
@@ -255,7 +255,7 @@ def start_daemon(multiplier: int, fire_ms: int = 0) -> bool:
         [
             sys.executable,
             "-m",
-            "furycube_g11",
+            "furycube_g1",
             "scrolld",
             "--multiplier",
             str(int(multiplier)),
@@ -279,7 +279,7 @@ def restore_daemon() -> bool:
     """Start the helper with the last saved settings (used by the login autostart entry)."""
     import json
 
-    cfgp = Path.home() / ".config" / "furycube-g11" / "daemon.json"
+    cfgp = Path.home() / ".config" / "furycube-g1" / "daemon.json"
     try:
         d = json.loads(cfgp.read_text())
     except (OSError, ValueError):

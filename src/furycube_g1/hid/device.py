@@ -98,7 +98,7 @@ class HidDevice:
             self._fd = os.open(path, flags)
         except PermissionError as exc:
             raise HidError(
-                f"{path}: permission denied. Install the udev rule 99-furycube-g11.rules "
+                f"{path}: permission denied. Install the udev rule 99-furycube-g1.rules "
                 "and replug the dongle, or run with sudo."
             ) from exc
         except OSError as exc:

@@ -1,6 +1,6 @@
 """Tests for the HID report-descriptor parser."""
 
-from furycube_g11.hid import descriptor as hidparse
+from furycube_g1.hid import descriptor as hidparse
 
 MOUSE_DESC = bytes(
     [

@@ -5,8 +5,8 @@ Contributions are welcome — whether it's bug fixes, UI improvements, documenta
 ## Development setup
 
 ```bash
-git clone https://github.com/DimNih/FuryCube-G11-Linux.git
-cd FuryCube-G11-Linux
+git clone https://github.com/DimNih/FuryCube-G1-Linux.git
+cd FuryCube-G1-Linux
 python3 -m venv .venv
 source .venv/bin/activate
 pip install -e ".[dev]"
@@ -21,12 +21,12 @@ make lint
 
 ## Architecture & guidelines
 
-- Keep `src/furycube_g11/protocol/` **pure Python with zero I/O** so all packet encoding and parsing can be unit-tested without hardware.
+- Keep `src/furycube_g1/protocol/` **pure Python with zero I/O** so all packet encoding and parsing can be unit-tested without hardware.
 - Place any new hardware constants or action tables in `protocol/tables.py`, packet builders in `protocol/packets.py`, and response parsers in `protocol/parsers.py`.
 - **Never** redistribute vendor binaries (`.exe`, `.dll`, firmware `.rar`) or raw decompiler dumps. Only protocol facts and clean-room code belong in this repository.
 - Follow the formatting and lint rules configured in `pyproject.toml` (`ruff`).
 
 ## Adding support for another FuryCube model or firmware
 
-1. Capture the USB/HID descriptors with `furycube-g11 probe --all --raw`.
+1. Capture the USB/HID descriptors with `furycube-g1 probe --all --raw`.
 2. Open a **Hardware Report** issue or submit a PR with verified `SetFeature` / `GetFeature` round-trip tests in `tests/test_protocol.py`.
