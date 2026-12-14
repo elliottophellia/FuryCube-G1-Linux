@@ -18,7 +18,7 @@ from furycube_g1.controller import G1Controller  # noqa: E402
 from furycube_g1.gui import FuryCubeHubWindow  # noqa: E402
 from furycube_g1.gui.theme import PRO_STYLESHEET  # noqa: E402
 
-PAGES = ["buttons", "dpi", "performance", "lighting", "macros"]
+PAGES = ["dpi", "buttons", "performance", "macros"]
 
 app = QApplication([])
 app.setStyleSheet(PRO_STYLESHEET)

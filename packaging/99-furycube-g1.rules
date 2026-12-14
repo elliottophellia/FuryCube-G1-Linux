@@ -1,16 +1,17 @@
 # FuryCube G1 - allow the logged-in user to configure the mouse without root.
 # Installed to /etc/udev/rules.d/ by packaging/install.sh
 
-# 2.4 GHz dongle (1d57:fa60) and known variants (fa65, 2047): hidraw + raw USB
-KERNEL=="hidraw*", ATTRS{idVendor}=="1d57", ATTRS{idProduct}=="fa60", GROUP="plugdev", MODE="0660", TAG+="uaccess"
-SUBSYSTEM=="usb", ATTRS{idVendor}=="1d57", ATTRS{idProduct}=="fa60", GROUP="plugdev", MODE="0660", TAG+="uaccess"
-KERNEL=="hidraw*", ATTRS{idVendor}=="1d57", ATTRS{idProduct}=="fa65", GROUP="plugdev", MODE="0660", TAG+="uaccess"
-SUBSYSTEM=="usb", ATTRS{idVendor}=="1d57", ATTRS{idProduct}=="fa65", GROUP="plugdev", MODE="0660", TAG+="uaccess"
-KERNEL=="hidraw*", ATTRS{idVendor}=="1d57", ATTRS{idProduct}=="2047", GROUP="plugdev", MODE="0660", TAG+="uaccess"
-SUBSYSTEM=="usb", ATTRS{idVendor}=="1d57", ATTRS{idProduct}=="2047", GROUP="plugdev", MODE="0660", TAG+="uaccess"
+# Wired mouse (320f:226e) and 2.4 GHz dongle (320f:226f): hidraw + raw USB
+KERNEL=="hidraw*", ATTRS{idVendor}=="320f", ATTRS{idProduct}=="226e", GROUP="plugdev", MODE="0660", TAG+="uaccess"
+SUBSYSTEM=="usb", ATTRS{idVendor}=="320f", ATTRS{idProduct}=="226e", GROUP="plugdev", MODE="0660", TAG+="uaccess"
+KERNEL=="hidraw*", ATTRS{idVendor}=="320f", ATTRS{idProduct}=="226f", GROUP="plugdev", MODE="0660", TAG+="uaccess"
+SUBSYSTEM=="usb", ATTRS{idVendor}=="320f", ATTRS{idProduct}=="226f", GROUP="plugdev", MODE="0660", TAG+="uaccess"
 
-# Bluetooth LE mode reports a placeholder Microsoft VID/PID (045e:0077), so match by name
+# Bluetooth mode: the mouse pairs as a generic 3-mode device, so match by name
 KERNEL=="hidraw*", ATTRS{name}=="*3-mode*", GROUP="plugdev", MODE="0660", TAG+="uaccess"
 
-# evdev node of the pointer: needed by the scroll-speed / auto-click helper
-SUBSYSTEM=="input", KERNEL=="event*", ATTRS{id/vendor}=="1d57", GROUP="plugdev", MODE="0660", TAG+="uaccess"
+# evdev node of the pointer: needed by the scroll-speed helper
+SUBSYSTEM=="input", KERNEL=="event*", ATTRS{id/vendor}=="320f", GROUP="plugdev", MODE="0660", TAG+="uaccess"
+
+# Virtual uinput device created by the scroll-speed helper
+KERNEL=="uinput", GROUP="plugdev", MODE="0660"

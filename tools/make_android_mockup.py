@@ -15,11 +15,9 @@ from PyQt6.QtWidgets import QApplication  # noqa: E402
 
 app = QApplication([])
 
-SHOTS = [
-    ("Buttons", ROOT / "docs/screenshots/android_buttons.png"),
-    ("Dashboard & Connect", ROOT / "docs/screenshots/android_home.png"),
-    ("RGB & Power", ROOT / "docs/screenshots/android_rgb.png"),
-]
+# Screenshots must be captured from the Android app first (scrcpy / emulator),
+# e.g. docs/screenshots/android_home.png, android_buttons.png, android_tune.png.
+SHOTS = []
 
 W, H = 2200, 1420
 canvas = QImage(W, H, QImage.Format.Format_ARGB32)

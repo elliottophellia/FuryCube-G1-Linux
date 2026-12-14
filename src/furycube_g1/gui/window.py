@@ -16,6 +16,7 @@ from PyQt6.QtCore import Qt, QTimer
 from PyQt6.QtGui import QIcon, QPixmap
 from PyQt6.QtWidgets import (
     QApplication,
+    QButtonGroup,
     QCheckBox,
     QComboBox,
     QFileDialog,
@@ -120,6 +121,7 @@ class FuryCubeHubWindow(QMainWindow):
         layout.setSpacing(0)
 
         layout.addWidget(self._build_header())
+        layout.addWidget(self._build_navbar())
 
         self.pages = QStackedWidget()
         for page in (
@@ -132,6 +134,7 @@ class FuryCubeHubWindow(QMainWindow):
         layout.addWidget(self.pages, 1)
 
         layout.addWidget(self._build_sticky_bar())
+        self.pages.currentChanged.connect(self._on_page_changed)
 
     def _build_header(self) -> QWidget:
         bar = QWidget()
@@ -173,6 +176,27 @@ class FuryCubeHubWindow(QMainWindow):
         h.addWidget(self.btn_import)
         h.addWidget(self.btn_export)
         return bar
+
+    def _build_navbar(self) -> QWidget:
+        bar = QWidget()
+        bar.setObjectName("navBar")
+        h = QHBoxLayout(bar)
+        h.setContentsMargins(18, 6, 18, 6)
+        self.nav_group = QButtonGroup(self)
+        self.nav_group.setExclusive(True)
+        for index, name in enumerate(("DPI", "Buttons", "Performance", "Macros")):
+            btn = QPushButton(name)
+            btn.setCheckable(True)
+            btn.setObjectName("navButton")
+            btn.clicked.connect(lambda _c=False, i=index: self.pages.setCurrentIndex(i))
+            self.nav_group.addButton(btn, index)
+            h.addWidget(btn)
+        h.addStretch(1)
+        self.nav_group.button(0).setChecked(True)
+        return bar
+
+    def _on_page_changed(self, index: int) -> None:
+        self.nav_group.button(index).setChecked(True)
 
     def _build_sticky_bar(self) -> QWidget:
         bar = QWidget()

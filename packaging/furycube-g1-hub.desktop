@@ -2,10 +2,10 @@
 Type=Application
 Name=FuryCube G1 Hub
 GenericName=Gaming Mouse Configuration
-Comment=Configure DPI, buttons, lighting and macros of the FuryCube G1 mouse
+Comment=Configure DPI, buttons, performance and macros of the FuryCube G1 mouse
 Exec=furycube-g1-hub
 Icon=furycube-g1
 Terminal=false
 Categories=Settings;HardwareSettings;Utility;
-Keywords=mouse;gaming;dpi;rgb;macro;furycube;g11;
+Keywords=mouse;gaming;dpi;macro;furycube;g1;
 StartupNotify=true

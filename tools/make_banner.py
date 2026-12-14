@@ -25,7 +25,7 @@ app.setStyleSheet(PRO_STYLESHEET)
 win = FuryCubeHubWindow(G1Controller(Path(tempfile.mkdtemp())), auto_sync=False)
 win.resize(1120, 720)
 win.show()
-win._select_slot(0)
+win.key_combo.setCurrentIndex(0)
 app.processEvents()
 shot = win.grab().toImage()
 
