@@ -1,4 +1,4 @@
-package com.dimnih.furycubeg11.ui
+package com.dimnih.furycubeg1.ui
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.LinearEasing
@@ -77,10 +77,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.dimnih.furycubeg11.R
-import com.dimnih.furycubeg11.protocol.G11Tables
-import com.dimnih.furycubeg11.protocol.RgbColor
-import com.dimnih.furycubeg11.transport.PacketLogEntry
+import com.dimnih.furycubeg1.R
+import com.dimnih.furycubeg1.protocol.G1Tables
+import com.dimnih.furycubeg1.transport.PacketLogEntry
 import kotlinx.coroutines.delay
 import kotlin.math.PI
 import kotlin.math.hypot
@@ -153,42 +152,15 @@ fun SegmentedToggle(
 }
 
 /**
- * Interactive visual G11 Hero Studio: shows the crisp photo of the mouse, animated RGB halo
+ * Interactive visual G1 Hero Studio: shows the crisp photo of the mouse, animated RGB halo
  * matching the current lighting mode/color, and optional battery arc.
  */
 @Composable
 fun MouseHeroVisual(
-    lightMode: Int,
-    lightColor: RgbColor,
-    lightSpeed: Int,
-    lightBrightness: Int,
     activeDpi: Int,
     batteryPercent: Int?,
     modifier: Modifier = Modifier,
 ) {
-    val transition = rememberInfiniteTransition(label = "heroRgb")
-    val duration = ((10 - lightSpeed.coerceIn(4, 8)) * 550).coerceAtLeast(700)
-    val phase by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(duration, easing = LinearEasing), RepeatMode.Restart),
-        label = "phase",
-    )
-
-    val rgbColor = when (lightMode) {
-        0 -> HubColors.BorderStrong
-        1, 2, 8 -> {
-            val base = Color(lightColor.r, lightColor.g, lightColor.b)
-            val alpha = when (lightMode) {
-                2 -> 0.25f + 0.65f * (0.5f + 0.5f * sin(phase * 2f * PI.toFloat()))
-                1 -> (lightBrightness / 8f).coerceIn(0.25f, 1f)
-                else -> if ((phase * 5).toInt() % 2 == 0) 0.9f else 0.15f
-            }
-            base.copy(alpha = alpha)
-        }
-        else -> Color.hsv((phase * 360f) % 360f, 0.85f, 0.95f)
-    }
-
     Surface(
         modifier = modifier.fillMaxWidth(),
         color = HubColors.Background,
@@ -205,7 +177,7 @@ fun MouseHeroVisual(
             Canvas(modifier = Modifier.fillMaxSize()) {
                 val c = Offset(size.width / 2f, size.height / 2f)
                 val r = size.minDimension * 0.44f
-                // Subtle flat telemetry ring around the mouse photo
+                // Flat telemetry ring around the mouse photo
                 drawCircle(
                     color = HubColors.Border,
                     radius = r,
@@ -213,7 +185,7 @@ fun MouseHeroVisual(
                     style = Stroke(width = 6f),
                 )
                 drawCircle(
-                    color = rgbColor.copy(alpha = if (lightMode == 0) 0.35f else 0.75f),
+                    color = HubColors.Accent.copy(alpha = 0.55f),
                     radius = r - 10f,
                     center = c,
                     style = Stroke(width = 4f),
@@ -231,8 +203,8 @@ fun MouseHeroVisual(
                 }
             }
             Image(
-                painter = painterResource(id = R.drawable.g11_mouse_clean),
-                contentDescription = "FuryCube G11 Gaming Mouse",
+                painter = painterResource(id = R.drawable.g1_mouse_clean),
+                contentDescription = "FuryCube G1 Gaming Mouse",
                 contentScale = ContentScale.Fit,
                 modifier = Modifier
                     .fillMaxWidth(0.76f)
@@ -250,7 +222,7 @@ fun MouseHeroVisual(
                     border = BorderStroke(1.dp, HubColors.BorderStrong),
                 ) {
                     Text(
-                        "PAW3311 • $activeDpi DPI",
+                        "$activeDpi DPI",
                         color = HubColors.Text,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.SemiBold,
@@ -276,8 +248,8 @@ fun InteractiveMouseDiagram(
     buttonIds: List<Int>,
     onSelectSlot: (Int) -> Unit,
 ) {
-    val selectedCtrl = G11Tables.PHYSICAL_CONTROLS.firstOrNull { it.slot == selectedSlot }
-    val selectedAction = G11Tables.BUTTON_ACTIONS[buttonIds.getOrNull(selectedSlot) ?: 0]?.label ?: "Disabled"
+    val selectedCtrl = G1Tables.PHYSICAL_CONTROLS.firstOrNull { it.slot == selectedSlot }
+    val selectedAction = G1Tables.BUTTON_ACTIONS[buttonIds.getOrNull(selectedSlot) ?: 0]?.label ?: "Disabled"
 
     val pulseTransition = rememberInfiniteTransition(label = "hotspot")
     val pulse by pulseTransition.animateFloat(
@@ -304,8 +276,8 @@ fun InteractiveMouseDiagram(
             val hPx = constraints.maxHeight.toFloat()
 
             Image(
-                painter = painterResource(id = R.drawable.g11_mouse_clean),
-                contentDescription = "FuryCube G11 Mouse",
+                painter = painterResource(id = R.drawable.g1_mouse_clean),
+                contentDescription = "FuryCube G1 Mouse",
                 contentScale = ContentScale.Fit,
                 modifier = Modifier.fillMaxSize(),
             )
@@ -315,7 +287,7 @@ fun InteractiveMouseDiagram(
                     .fillMaxSize()
                     .pointerInput(buttonIds) {
                         detectTapGestures { tap ->
-                            val hit = G11Tables.PHYSICAL_CONTROLS.minByOrNull { ctrl ->
+                            val hit = G1Tables.PHYSICAL_CONTROLS.minByOrNull { ctrl ->
                                 val cx = ctrl.normalizedX * size.width
                                 val cy = ctrl.normalizedY * size.height
                                 hypot(tap.x - cx, tap.y - cy)
@@ -327,7 +299,7 @@ fun InteractiveMouseDiagram(
                         }
                     },
             ) {
-                G11Tables.PHYSICAL_CONTROLS.forEach { ctrl ->
+                G1Tables.PHYSICAL_CONTROLS.forEach { ctrl ->
                     val center = Offset(ctrl.normalizedX * wPx, ctrl.normalizedY * hPx)
                     val sel = ctrl.slot == selectedSlot
                     if (sel) {
@@ -352,7 +324,7 @@ fun InteractiveMouseDiagram(
                 }
             }
 
-            G11Tables.PHYSICAL_CONTROLS.forEach { ctrl ->
+            G1Tables.PHYSICAL_CONTROLS.forEach { ctrl ->
                 val sel = ctrl.slot == selectedSlot
                 val dpX = (ctrl.normalizedX * maxWidth.value).dp
                 val dpY = (ctrl.normalizedY * maxHeight.value).dp
@@ -392,75 +364,6 @@ fun InteractiveMouseDiagram(
     }
 }
 
-/** Interactive Fire Auto-Click Tester Pad: hold the pad on screen to see live clicks/sec ticks! */
-@Composable
-fun FireAutoClickTestPad(intervalMs: Int) {
-    var holding by remember { mutableStateOf(false) }
-    var clicks by remember { mutableIntStateOf(0) }
-
-    LaunchedEffect(holding, intervalMs) {
-        if (holding) {
-            clicks = 1
-            while (holding) {
-                delay(intervalMs.toLong().coerceAtLeast(10L))
-                clicks++
-            }
-        }
-    }
-
-    val bg by animateColorAsState(
-        targetValue = if (holding) HubColors.AccentSoft else HubColors.Background,
-        label = "padBg",
-    )
-    Surface(
-        color = bg,
-        shape = RoundedCornerShape(10.dp),
-        border = BorderStroke(1.dp, if (holding) HubColors.Accent else HubColors.BorderStrong),
-        modifier = Modifier
-            .fillMaxWidth()
-            .pointerInput(Unit) {
-                detectTapGestures(
-                    onPress = {
-                        holding = true
-                        tryAwaitRelease()
-                        holding = false
-                    },
-                )
-            },
-    ) {
-        Row(
-            modifier = Modifier.padding(12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Icon(
-                    Icons.Outlined.TouchApp,
-                    contentDescription = null,
-                    tint = if (holding) HubColors.Accent else HubColors.Muted,
-                )
-                Column {
-                    Text(
-                        if (holding) "FIRING..." else "Hold here to preview Fire speed",
-                        color = HubColors.Text,
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 13.sp,
-                    )
-                    Text("${1000 / intervalMs.coerceAtLeast(10)} clicks/sec ($intervalMs ms)", color = HubColors.Muted, fontSize = 11.sp)
-                }
-            }
-            Text(
-                "$clicks",
-                color = HubColors.Accent,
-                fontFamily = FontFamily.Monospace,
-                fontWeight = FontWeight.Bold,
-                fontSize = 20.sp,
-            )
-        }
-    }
-}
-
-/** Interactive DPI Touchpad Preview: drag finger inside the pad to visualize pointer travel vs DPI. */
 @Composable
 fun InteractiveDpiPad(activeDpi: Int) {
     var pos by remember { mutableStateOf(Offset(0.5f, 0.5f)) }
@@ -498,7 +401,7 @@ fun InteractiveDpiPad(activeDpi: Int) {
     }
 }
 
-/** Animated radar pulse shown while scanning nearby Bluetooth G11 mice. */
+/** Animated radar pulse shown while scanning nearby Bluetooth G1 mice. */
 @Composable
 fun BleRadarPulse(scanning: Boolean) {
     val tr = rememberInfiniteTransition(label = "bleRadar")
@@ -530,152 +433,6 @@ fun BleRadarPulse(scanning: Boolean) {
 }
 
 @Composable
-fun LiveRgbPreviewBar(
-    mode: Int,
-    color: RgbColor,
-    speed: Int,
-    brightness: Int,
-) {
-    val transition = rememberInfiniteTransition(label = "rgb")
-    val duration = ((10 - speed.coerceIn(4, 8)) * 550).coerceAtLeast(700)
-    val phase by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(duration, easing = LinearEasing), RepeatMode.Restart),
-        label = "phase",
-    )
-
-    val base = Color(color.r, color.g, color.b)
-    val brightFactor = if (mode == 1 || mode == 9) (brightness / 8f).coerceIn(0.2f, 1f) else 1f
-    val colors: List<Color> = when (mode) {
-        0 -> List(8) { HubColors.SurfaceRaised }
-        1 -> List(8) { base.copy(alpha = brightFactor) }
-        2, 4, 6 -> {
-            val pulse = 0.2f + 0.8f * (0.5f + 0.5f * sin(phase * 2f * PI.toFloat()))
-            val c = if (mode == 2) base else Color.hsv((phase * 360f) % 360f, 0.85f, 1f)
-            List(8) { c.copy(alpha = pulse) }
-        }
-        3, 5, 7, 10, 11 -> List(8) { idx ->
-            Color.hsv(((phase * 360f) + idx * 45f) % 360f, 0.85f, 0.95f)
-        }
-        8 -> List(8) { idx ->
-            val pos = ((phase * 8f).toInt()) % 8
-            if (idx == pos || idx == (pos + 1) % 8) base else HubColors.SurfaceRaised
-        }
-        else -> listOf(
-            Color(255, 60, 60),
-            Color(40, 230, 120),
-            Color(94, 106, 210),
-            Color(255, 190, 40),
-            Color(0, 210, 255),
-            Color(255, 80, 190),
-            Color(255, 60, 60),
-            Color(40, 230, 120),
-        ).map { it.copy(alpha = brightFactor) }
-    }
-
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(14.dp)
-            .clip(RoundedCornerShape(7.dp))
-            .border(1.dp, HubColors.BorderStrong, RoundedCornerShape(7.dp)),
-    ) {
-        colors.forEach { seg ->
-            Box(modifier = Modifier.weight(1f).height(14.dp).background(seg))
-        }
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-fun ColorPickerDialog(
-    title: String,
-    initial: RgbColor,
-    onDismiss: () -> Unit,
-    onConfirm: (RgbColor) -> Unit,
-) {
-    var r by remember { mutableIntStateOf(initial.r) }
-    var g by remember { mutableIntStateOf(initial.g) }
-    var b by remember { mutableIntStateOf(initial.b) }
-
-    val presets = listOf(
-        RgbColor(94, 106, 210),
-        RgbColor(0, 210, 255),
-        RgbColor(255, 60, 60),
-        RgbColor(40, 230, 120),
-        RgbColor(175, 80, 255),
-        RgbColor(255, 140, 0),
-        RgbColor(255, 220, 40),
-        RgbColor(255, 255, 255),
-    )
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = HubColors.Surface,
-        title = { Text(title, color = HubColors.Text) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(36.dp)
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(Color(r, g, b))
-                        .border(1.dp, HubColors.BorderStrong, RoundedCornerShape(6.dp)),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    val lum = r * 0.299 + g * 0.587 + b * 0.114
-                    Text(
-                        "#%02X%02X%02X".format(r, g, b),
-                        color = if (lum > 150) Color.Black else Color.White,
-                        fontFamily = FontFamily.Monospace,
-                        fontWeight = FontWeight.Bold,
-                    )
-                }
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    presets.forEach { sw ->
-                        Box(
-                            modifier = Modifier
-                                .size(28.dp)
-                                .clip(CircleShape)
-                                .background(Color(sw.r, sw.g, sw.b))
-                                .border(1.dp, HubColors.BorderStrong, CircleShape)
-                                .clickable { r = sw.r; g = sw.g; b = sw.b },
-                        )
-                    }
-                }
-                ChannelSlider("R", r, Color(0xFFEB5757)) { r = it }
-                ChannelSlider("G", g, Color(0xFF4CB782)) { g = it }
-                ChannelSlider("B", b, Color(0xFF5E6AD2)) { b = it }
-            }
-        },
-        confirmButton = {
-            Button(
-                onClick = { onConfirm(RgbColor(r, g, b)) },
-                colors = ButtonDefaults.buttonColors(containerColor = HubColors.Accent),
-            ) { Text("Select") }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel", color = HubColors.Muted) } },
-    )
-}
-
-@Composable
-private fun ChannelSlider(label: String, value: Int, color: Color, onChange: (Int) -> Unit) {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(label, color = HubColors.Muted, fontWeight = FontWeight.Bold, modifier = Modifier.width(18.dp))
-        Slider(
-            value = value.toFloat(),
-            onValueChange = { onChange(it.toInt()) },
-            valueRange = 0f..255f,
-            colors = SliderDefaults.colors(thumbColor = color, activeTrackColor = color),
-            modifier = Modifier.weight(1f),
-        )
-        Text(value.toString(), color = HubColors.Text, fontFamily = FontFamily.Monospace, modifier = Modifier.width(32.dp))
-    }
-}
-
-@Composable
 fun ShortcutComposerDialog(
     initialModMask: Int,
     initialHidKey: Int,
@@ -698,7 +455,7 @@ fun ShortcutComposerDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    "Preview: ${G11Tables.formatShortcut(previewMask, hidKey)}",
+                    "Preview: ${G1Tables.formatShortcut(previewMask, hidKey)}",
                     color = HubColors.Accent,
                     fontWeight = FontWeight.SemiBold,
                 )
@@ -714,14 +471,14 @@ fun ShortcutComposerDialog(
                 }
                 Box {
                     OutlinedButton(onClick = { menuExpanded = true }, modifier = Modifier.fillMaxWidth()) {
-                        Text("Key: ${G11Tables.HID_KEYNAMES[hidKey] ?: "0x%02X".format(hidKey)}", color = HubColors.Text)
+                        Text("Key: ${G1Tables.HID_KEYNAMES[hidKey] ?: "0x%02X".format(hidKey)}", color = HubColors.Text)
                     }
                     DropdownMenu(
                         expanded = menuExpanded,
                         onDismissRequest = { menuExpanded = false },
                         modifier = Modifier.background(HubColors.SurfaceRaised).height(300.dp),
                     ) {
-                        G11Tables.HID_KEYCODES.forEach { (name, code) ->
+                        G1Tables.HID_KEYCODES.forEach { (name, code) ->
                             DropdownMenuItem(
                                 text = { Text(name, color = HubColors.Text) },
                                 onClick = { hidKey = code; menuExpanded = false },

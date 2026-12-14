@@ -1,100 +1,145 @@
-package com.dimnih.furycubeg11.transport
+package com.dimnih.furycubeg1.transport
 
-import com.dimnih.furycubeg11.protocol.G11Encoding
-import com.dimnih.furycubeg11.protocol.G11Packets
-import com.dimnih.furycubeg11.protocol.G11Parsers
-import com.dimnih.furycubeg11.protocol.G11Settings
-import com.dimnih.furycubeg11.protocol.MacroDef
-import com.dimnih.furycubeg11.protocol.TelemetryEvent
+import com.dimnih.furycubeg1.protocol.G1Encoding
+import com.dimnih.furycubeg1.protocol.G1Packets
+import com.dimnih.furycubeg1.protocol.G1Parsers
+import com.dimnih.furycubeg1.protocol.G1Settings
+import com.dimnih.furycubeg1.protocol.G1Tables
+import com.dimnih.furycubeg1.protocol.MacroDef
+import com.dimnih.furycubeg1.protocol.TelemetryEvent
 import kotlinx.coroutines.delay
 
 /**
- * Stateful offline G11 firmware simulator.
+ * Stateful offline G1 firmware simulator.
  *
- * Encodes outgoing settings into real 0x04 / 0x05 / 0x06 / 0x08 / 0x09 feature reports,
- * stores the raw binary frames in simulated flash registers, and parses them back using
- * [G11Parsers] — ideal for UI testing on Android Emulator without hardware attached.
+ * Stores the 21-byte settings blob and the key region the way the mouse's
+ * config memory does, parses them back with [G1Parsers], and answers the
+ * frame protocol — for UI testing on the Android Emulator without hardware.
  */
 class SimulatorTransport(
     private val onPacketLog: (PacketLogEntry) -> Unit,
 ) : MouseTransport {
     override val kind: TransportKind = TransportKind.SIMULATOR
 
-    private var reg04: ByteArray = setToGetView(G11Packets.buildDpiSensorPacket(G11Settings()))
-    private var reg05: ByteArray = setToGetView(G11Packets.buildLightDebouncePacket(G11Settings()))
-    private var reg06: ByteArray = setToGetView(G11Packets.buildPollingRatePacket(1000))
-    private var reg08: ByteArray = setToGetView(G11Packets.buildButtonMapPacket(G11Settings().buttons, 20, softFire = true))
+    private var settings: ByteArray = G1Packets.buildSettingsBlob(G1Settings())
+    private var keysRegion: ByteArray = ByteArray(36)
+    private var macroTable: ByteArray = ByteArray(G1Tables.MACRO_TABLE_SIZE)
+    private var configured = false
     private var batteryPct = 86
     private var tick = 0
-
-    private fun setToGetView(pkt: ByteArray): ByteArray =
-        byteArrayOf(pkt[0], pkt[1]) + pkt.copyOfRange(3, pkt.size)
 
     override suspend fun detect(): ConnectionStatus = ConnectionStatus(
         connected = true,
         kind = kind,
-        deviceLabel = "G11 Virtual Device (Simulated)",
-        detail = "PAW3311 Firmware Simulator • Binary registers 0x04–0x09 active",
+        deviceLabel = "G1 Virtual Device (Simulated)",
+        detail = if (configured) "Firmware simulator • config written" else "Firmware simulator • factory state",
         batteryPercent = batteryPct,
         charging = false,
     )
 
-    override suspend fun readSettings(base: G11Settings): G11Settings {
-        delay(120)
-        val (rate, _) = G11Parsers.parsePollingRateResponse(reg06)
-        onPacketLog(PacketLogEntry(System.currentTimeMillis(), "RX", "0x06", G11Encoding.toHex(reg06), "Sim read 0x06"))
-        onPacketLog(PacketLogEntry(System.currentTimeMillis(), "RX", "0x04", G11Encoding.toHex(reg04), "Sim read 0x04"))
-        onPacketLog(PacketLogEntry(System.currentTimeMillis(), "RX", "0x05", G11Encoding.toHex(reg05), "Sim read 0x05"))
-        onPacketLog(PacketLogEntry(System.currentTimeMillis(), "RX", "0x08", G11Encoding.toHex(reg08), "Sim read 0x08"))
-
-        var out = base.copy(pollingRateHz = rate)
-        out = G11Parsers.parseDpiSensorResponse(reg04, out)
-        out = G11Parsers.parseLightResponse(reg05, out)
-        out = G11Parsers.parseButtonMapResponse(reg08, out)
-        return out
-    }
-
-    override suspend fun writeSettings(cfg: G11Settings, includeButtons: Boolean) {
-        delay(160)
-        val p04 = G11Packets.buildDpiSensorPacket(cfg)
-        val p05 = G11Packets.buildLightDebouncePacket(cfg)
-        val p06 = G11Packets.buildPollingRatePacket(cfg.pollingRateHz)
-        val p08 = G11Packets.buildButtonMapPacket(
-            cfg.buttons, cfg.fireDelayMs, cfg.shortcuts, cfg.buttonMacros, cfg.softFire,
+    private fun log(direction: String, note: String, bytes: ByteArray) {
+        onPacketLog(
+            PacketLogEntry(
+                System.currentTimeMillis(),
+                direction,
+                "0x${G1Tables.REPORT_ID.toString(16)}",
+                G1Encoding.toHex(bytes),
+                note,
+            )
         )
-        reg04 = setToGetView(p04)
-        reg05 = setToGetView(p05)
-        reg06 = setToGetView(p06)
-        if (includeButtons) reg08 = setToGetView(p08)
-
-        val now = System.currentTimeMillis()
-        onPacketLog(PacketLogEntry(now, "TX", "0x04", G11Encoding.toHex(p04), "Sim write DPI/Sensor"))
-        onPacketLog(PacketLogEntry(now, "TX", "0x05", G11Encoding.toHex(p05), "Sim write Lighting/Sleep"))
-        onPacketLog(PacketLogEntry(now, "TX", "0x06", G11Encoding.toHex(p06), "Sim write Polling Rate"))
-        if (includeButtons) onPacketLog(PacketLogEntry(now, "TX", "0x08", G11Encoding.toHex(p08), "Sim write Button Map"))
     }
 
-    override suspend fun factoryReset(): G11Settings {
-        val def = G11Settings(softFire = false)
+    private fun respond(frame: ByteArray): ByteArray {
+        val request = G1Packets.toReport(frame)
+        log("TX", "Sim request", request)
+        val report = ByteArray(G1Tables.FRAME_SIZE)
+        report[0] = G1Tables.REPORT_ID.toByte()
+        // the device echoes cmd, subfn, size and offset, with status 0
+        report[1] = frame[0]
+        report[4] = frame[3]
+        report[5] = frame[4]
+        report[6] = frame[5]
+        report[7] = frame[6]
+        when (frame[3]) {
+            G1Tables.SubFn.READY -> report[5] = 1 // status OK (0), size 1
+            G1Tables.SubFn.READ_HEADER -> {
+                val payload = report.copyOfRange(9, report.size)
+                payload[0] = 0x9A
+                payload[1] = 0x55
+                payload[5] = 2
+                payload[7] = if (configured) G1Tables.HEADER_VALID else 0
+            }
+            G1Tables.SubFn.READ_REGION -> {
+                val off = (frame[5].toInt() and 0xFF) or ((frame[6].toInt() and 0xFF) shl 8)
+                val source = if (off < 128) settings else keysRegion
+                source.copyInto(report, 9, 0, minOf(source.size, G1Tables.PAYLOAD_MAX))
+            }
+        }
+        log("RX", "Sim response", report)
+        return report
+    }
+
+    override suspend fun readSettings(base: G1Settings): G1Settings {
+        delay(120)
+        G1Parsers.parseReady(respond(G1Packets.buildReadyProbeFrame()))
+        val header = G1Parsers.parseHeader(respond(G1Packets.buildReadHeaderFrame()))
+        if (!header.configured) {
+            log("RX", "Sim reports factory state (zero config)", ByteArray(0))
+            return base
+        }
+        val region = ByteArray(G1Tables.PROFILE_SIZE)
+        var off = 0
+        while (off < region.size) {
+            val len = minOf(G1Tables.PAYLOAD_MAX, region.size - off)
+            val chunk = G1Parsers.parseRegionChunk(
+                respond(G1Packets.buildReadRegionFrame(off, len)), off
+            )
+            chunk.copyInto(region, off, 0, minOf(chunk.size, region.size - off))
+            off += G1Tables.PAYLOAD_MAX
+        }
+        return G1Parsers.parseSettingsBlob(region.copyOfRange(0, G1Tables.SETTINGS_SIZE), 0)
+    }
+
+    override suspend fun writeSettings(cfg: G1Settings, includeButtons: Boolean) {
+        delay(160)
+        respond(G1Packets.buildBeginFrame())
+        G1Packets.buildWriteSettingsFrame(cfg.profile, G1Packets.buildSettingsBlob(cfg))
+            .forEach { respond(it) }
+        if (includeButtons) {
+            cfg.keys.take(12).forEach { (key, action) ->
+                val pos = key.coerceIn(0, 11) * 3
+                keysRegion[pos] = (action and 0xFF).toByte()
+                keysRegion[pos + 1] = ((action shr 8) and 0xFF).toByte()
+                keysRegion[pos + 2] = ((action shr 16) and 0xFF).toByte()
+            }
+            G1Packets.buildWriteRegionFrames(keysRegion, G1Tables.PROFILE_STRIDE + 32)
+                .forEach { respond(it) }
+        }
+        settings = G1Packets.buildSettingsBlob(cfg)
+        configured = true
+        respond(G1Packets.buildCommitFrame())
+    }
+
+    override suspend fun factoryReset(): G1Settings {
+        val def = G1Settings()
         writeSettings(def, includeButtons = true)
+        configured = false
+        settings = G1Packets.buildSettingsBlob(def)
         return def
     }
 
     override suspend fun uploadMacro(slot: Int, macro: MacroDef) {
         delay(120)
-        val chunks = G11Packets.buildMacroPackets(slot, macro)
-        val now = System.currentTimeMillis()
-        chunks.forEachIndexed { idx, c ->
-            onPacketLog(PacketLogEntry(now, "TX", "0x09", G11Encoding.toHex(c), "Sim macro slot ${slot + 1} chunk ${idx + 1}/3"))
-        }
+        val pos = slot * G1Tables.MACRO_ENTRY
+        macroTable[pos] = macro.repeatMode.toByte()
+        macroTable[pos + 1] = macro.repeatCount.toByte()
+        macroTable[pos + 2] = macro.steps.size.toByte()
+        G1Packets.buildWriteRegionFrames(macroTable).forEach { respond(it) }
     }
 
     override suspend fun pollTelemetry(): List<TelemetryEvent> {
         tick++
         if (tick % 20 == 0 && batteryPct > 15) batteryPct--
-        val pkt = byteArrayOf(0x03, 0x77, 0x40, 0x00, batteryPct.toByte())
-        val ev = G11Parsers.parseTelemetryReport(pkt)
-        return listOfNotNull(ev)
+        return listOf(TelemetryEvent(batteryPercent = batteryPct))
     }
 }
-

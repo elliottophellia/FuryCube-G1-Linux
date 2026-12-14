@@ -1,43 +1,38 @@
-package com.dimnih.furycubeg11.protocol
+package com.dimnih.furycubeg1.protocol
 
 import org.json.JSONArray
 import org.json.JSONObject
 
+/**
+ * Data models: the full mouse configuration and macro definitions.
+ */
 data class RgbColor(val r: Int, val g: Int, val b: Int) {
-    fun toJsonArray(): JSONArray = JSONArray().apply {
-        put(r.coerceIn(0, 255))
-        put(g.coerceIn(0, 255))
-        put(b.coerceIn(0, 255))
-    }
+    fun toJsonArray(): JSONArray = JSONArray().apply { put(r); put(g); put(b) }
 
     companion object {
-        fun fromJsonArray(arr: JSONArray?, fallback: RgbColor = RgbColor(255, 255, 255)): RgbColor {
-            if (arr == null || arr.length() < 3) return fallback
-            return RgbColor(
-                arr.optInt(0, fallback.r).coerceIn(0, 255),
-                arr.optInt(1, fallback.g).coerceIn(0, 255),
-                arr.optInt(2, fallback.b).coerceIn(0, 255),
-            )
-        }
+        fun fromJsonArray(arr: JSONArray?, fallback: RgbColor): RgbColor =
+            if (arr != null && arr.length() >= 3)
+                RgbColor(arr.optInt(0, 0), arr.optInt(1, 0), arr.optInt(2, 0))
+            else fallback
     }
 }
 
 data class MacroStep(
-    val keycode: Int,
+    val keycode: Int = 0x04,
     val pressed: Boolean = true,
-    val delayMs: Int = 25,
+    val delayMs: Int = 20,
 ) {
     fun toJson(): JSONObject = JSONObject().apply {
-        put("keycode", keycode and 0xFF)
+        put("keycode", keycode)
         put("pressed", pressed)
-        put("delay_ms", delayMs.coerceIn(1, 6000))
+        put("delay_ms", delayMs)
     }
 
     companion object {
         fun fromJson(obj: JSONObject): MacroStep = MacroStep(
             keycode = obj.optInt("keycode", 0x04) and 0xFF,
             pressed = obj.optBoolean("pressed", true),
-            delayMs = obj.optInt("delay_ms", 25).coerceIn(1, 6000),
+            delayMs = obj.optInt("delay_ms", 20).coerceIn(1, 6000),
         )
     }
 }
@@ -45,174 +40,128 @@ data class MacroStep(
 data class MacroDef(
     val name: String = "Macro 1",
     val repeatCount: Int = 1,
-    val repeatMode: Int = 1, // 1=N times, 2=until released, 3=toggle
+    val repeatMode: Int = 1,
     val steps: List<MacroStep> = emptyList(),
 ) {
     fun toJson(): JSONObject = JSONObject().apply {
         put("name", name)
-        put("repeat_count", repeatCount.coerceIn(1, 255))
-        put("repeat_mode", repeatMode.coerceIn(1, 3))
+        put("repeat_count", repeatCount)
+        put("repeat_mode", repeatMode)
         put("steps", JSONArray().apply { steps.forEach { put(it.toJson()) } })
     }
 
     companion object {
-        fun fromJson(obj: JSONObject): MacroDef {
-            val arr = obj.optJSONArray("steps") ?: JSONArray()
-            val list = (0 until arr.length()).mapNotNull { idx ->
-                arr.optJSONObject(idx)?.let { MacroStep.fromJson(it) }
-            }
-            return MacroDef(
-                name = obj.optString("name", "Macro 1").ifBlank { "Macro 1" },
-                repeatCount = obj.optInt("repeat_count", 1).coerceIn(1, 255),
-                repeatMode = obj.optInt("repeat_mode", 1).coerceIn(1, 3),
-                steps = list,
-            )
-        }
+        fun fromJson(obj: JSONObject): MacroDef = MacroDef(
+            name = obj.optString("name", "Macro 1").take(16),
+            repeatCount = obj.optInt("repeat_count", 1).coerceIn(1, 255),
+            repeatMode = obj.optInt("repeat_mode", 1).coerceIn(1, 3),
+            steps = obj.optJSONArray("steps")?.let { arr ->
+                (0 until arr.length()).map { MacroStep.fromJson(arr.optJSONObject(it)) }
+            } ?: emptyList(),
+        )
     }
 }
 
-data class TelemetryEvent(
-    val batteryPercent: Int? = null,
-    val charging: Boolean? = null,
-    val activeDpiStage: Int? = null,
-    val pollingRateHz: Int? = null,
-    val lightMode: Int? = null,
-)
-
-data class G11Settings(
-    val dpiStages: List<Int> = G11Tables.DEFAULT_DPI_VALUES,
-    val dpiEnabled: List<Boolean> = G11Tables.DEFAULT_DPI_ENABLED,
-    val dpiColors: List<RgbColor> = G11Tables.DEFAULT_DPI_COLORS,
-    val activeDpiStage: Int = 2,
-    val pollingRateHz: Int = 1000,
-    val lodMm: Int = 1,
-    val angleSnap: Boolean = false,
-    val rippleControl: Boolean = true,
-    val motionSync: Boolean = true,
-    val moveWake: Boolean = true,
-    val debounceMs: Int = 8,
-    val lightMode: Int = 7,
-    val lightColor: RgbColor = RgbColor(0, 255, 0),
-    val lightBrightness: Int = 8,
-    val lightSpeed: Int = 6,
-    val sleepTimeHalfMin: Int = 2,
-    val sleepTimerMin: Int = 10,
-    val buttons: List<Int> = G11Tables.DEFAULT_BUTTON_IDS,
-    val fireDelayMs: Int = 20,
-    val scrollMultiplier: Int = 1,
-    val softFire: Boolean = true,
-    val shortcuts: Map<Int, Pair<Int, Int>> = emptyMap(),
-    val buttonMacros: Map<Int, Int> = emptyMap(),
+/**
+ * Full configuration of one G1 profile.
+ */
+data class G1Settings(
+    val profile: Int = 0,
+    val dpiStages: List<DpiStage> = G1Tables.DEFAULT_DPI_STAGES.map { DpiStage(it.first, it.second) },
+    val activeStage: Int = G1Tables.DEFAULT_ACTIVE_STAGE,
+    val pollingRateHz: Int = G1Tables.DEFAULT_POLLING_RATE_HZ,
+    val debounceMs: Int = G1Tables.DEFAULT_DEBOUNCE_MS,
+    val lodMm: Int = G1Tables.DEFAULT_LOD_MM,
+    val rippleControl: Boolean = false,
+    val linearCalibration: Boolean = false,
+    val xyIndependent: Boolean = false,
+    val sleep24gIdleMin: Int = 3,
+    val sleep24gDeepMin: Int = 10,
+    val sleepBleIdleMin: Int = 3,
+    val sleepBleDeepMin: Int = 10,
+    val keys: Map<Int, Long> = G1Tables.DEFAULT_KEYS,
+    val macros: List<MacroDef> = emptyList(),
 ) {
     fun toJson(): JSONObject = JSONObject().apply {
-        put("schema_version", G11Ids.SCHEMA_VERSION)
-        put("dpi_stages", JSONArray().apply { dpiStages.take(8).forEach { put(it) } })
-        put("dpi_enabled", JSONArray().apply { dpiEnabled.take(8).forEach { put(it) } })
-        put("dpi_colors", JSONArray().apply { dpiColors.take(8).forEach { put(it.toJsonArray()) } })
-        put("active_dpi_stage", activeDpiStage.coerceIn(1, 8))
+        put("schema", G1Tables.SCHEMA_VERSION)
+        put("profile", profile)
+        put("dpi_stages", JSONArray().apply { dpiStages.forEach { put(it.toJson()) } })
+        put("active_stage", activeStage)
         put("polling_rate_hz", pollingRateHz)
-        put("lod_mm", if (lodMm <= 1) 1 else 2)
-        put("angle_snap", angleSnap)
+        put("debounce_ms", debounceMs)
+        put("lod_mm", lodMm)
         put("ripple_control", rippleControl)
-        put("motion_sync", motionSync)
-        put("move_wake", moveWake)
-        put("debounce_ms", debounceMs.coerceIn(4, 50))
-        put("light_mode", lightMode.coerceIn(0, 11))
-        put("light_color", lightColor.toJsonArray())
-        put("light_brightness", lightBrightness.coerceIn(1, 8))
-        put("light_speed", lightSpeed.coerceIn(4, 8))
-        put("sleep_time_half_min", sleepTimeHalfMin.coerceIn(1, 60))
-        put("sleep_timer_min", sleepTimerMin.coerceIn(1, 60))
-        put("buttons", JSONArray().apply { buttons.take(18).forEach { put(it) } })
-        put("fire_delay_ms", fireDelayMs.coerceIn(10, 250))
-        put("scroll_multiplier", scrollMultiplier.coerceIn(1, 10))
-        put("soft_fire", softFire)
-        put("shortcuts", JSONObject().apply {
-            shortcuts.forEach { (slot, pair) ->
-                put(slot.toString(), JSONArray().apply { put(pair.first); put(pair.second) })
-            }
-        })
-        put("button_macros", JSONObject().apply {
-            buttonMacros.forEach { (slot, mSlot) -> put(slot.toString(), mSlot) }
-        })
+        put("linear_calibration", linearCalibration)
+        put("xy_independent", xyIndependent)
+        put("sleep_24g_idle_min", sleep24gIdleMin)
+        put("sleep_24g_deep_min", sleep24gDeepMin)
+        put("sleep_ble_idle_min", sleepBleIdleMin)
+        put("sleep_ble_deep_min", sleepBleDeepMin)
+        put("keys", JSONObject().apply { keys.forEach { (k, v) -> put(k.toString(), v) } })
+        put("macros", JSONArray().apply { macros.forEach { put(it.toJson()) } })
     }
 
     companion object {
-        fun fromJson(obj: JSONObject): G11Settings {
-            val dpis = MutableList(8) { i ->
-                val arr = obj.optJSONArray("dpi_stages")
-                if (arr != null && i < arr.length()) arr.optInt(i, G11Tables.DEFAULT_DPI_VALUES[i]) else G11Tables.DEFAULT_DPI_VALUES[i]
-            }
-            val enabled = MutableList(8) { i ->
-                val arr = obj.optJSONArray("dpi_enabled")
-                if (arr != null && i < arr.length()) arr.optBoolean(i, G11Tables.DEFAULT_DPI_ENABLED[i]) else G11Tables.DEFAULT_DPI_ENABLED[i]
-            }
-            if (enabled.none { it }) enabled[0] = true
-
-            val colors = MutableList(8) { i ->
-                val arr = obj.optJSONArray("dpi_colors")
-                RgbColor.fromJsonArray(arr?.optJSONArray(i), G11Tables.DEFAULT_DPI_COLORS[i])
-            }
-
-            val schemaVer = obj.optInt("schema_version", 1)
-            val rawBtnArr = obj.optJSONArray("buttons")
-            val rawButtons = MutableList(18) { i ->
-                if (rawBtnArr != null && i < rawBtnArr.length()) rawBtnArr.optInt(i, 0) else G11Tables.DEFAULT_BUTTON_IDS[i]
-            }
-            val buttons = if (schemaVer < G11Ids.SCHEMA_VERSION || 52 in rawButtons || 1 !in rawButtons || rawButtons[16] == 0) {
-                G11Tables.DEFAULT_BUTTON_IDS
-            } else {
-                rawButtons.map { if (it in G11Tables.BUTTON_ACTIONS) it else 0 }
-            }
-
-            val scMap = mutableMapOf<Int, Pair<Int, Int>>()
-            obj.optJSONObject("shortcuts")?.let { scObj ->
-                scObj.keys().forEach { k ->
-                    val pair = scObj.optJSONArray(k)
-                    if (pair != null && pair.length() >= 2) {
-                        k.toIntOrNull()?.let { slot ->
-                            scMap[slot] = (pair.optInt(0, 0) and 0x0F) to (pair.optInt(1, 0) and 0xFF)
-                        }
-                    }
-                }
-            }
-
-            val mcMap = mutableMapOf<Int, Int>()
-            obj.optJSONObject("button_macros")?.let { mcObj ->
-                mcObj.keys().forEach { k ->
-                    k.toIntOrNull()?.let { slot -> mcMap[slot] = mcObj.optInt(k, 0) and 0xFF }
-                }
-            }
-
-            val sleepHalf = obj.optInt("sleep_time_half_min", obj.optInt("light_off_min", 2)).coerceIn(1, 60)
-            val rate = obj.optInt("polling_rate_hz", 1000).let { if (it in G11Tables.POLLING_RATE_CODES) it else 1000 }
-
-            return G11Settings(
-                dpiStages = dpis,
-                dpiEnabled = enabled,
-                dpiColors = colors,
-                activeDpiStage = obj.optInt("active_dpi_stage", 2).coerceIn(1, 8),
-                pollingRateHz = rate,
-                lodMm = if (obj.optInt("lod_mm", 1) <= 1) 1 else 2,
-                angleSnap = obj.optBoolean("angle_snap", false),
-                rippleControl = obj.optBoolean("ripple_control", true),
-                motionSync = obj.optBoolean("motion_sync", true),
-                moveWake = obj.optBoolean("move_wake", true),
-                debounceMs = obj.optInt("debounce_ms", 8).coerceIn(4, 50),
-                lightMode = obj.optInt("light_mode", 7).coerceIn(0, 11),
-                lightColor = RgbColor.fromJsonArray(obj.optJSONArray("light_color"), RgbColor(0, 255, 0)),
-                lightBrightness = obj.optInt("light_brightness", 8).coerceIn(1, 8),
-                lightSpeed = obj.optInt("light_speed", 6).coerceIn(4, 8),
-                sleepTimeHalfMin = sleepHalf,
-                sleepTimerMin = obj.optInt("sleep_timer_min", 10).coerceIn(1, 60),
-                buttons = buttons,
-                fireDelayMs = obj.optInt("fire_delay_ms", 20).coerceIn(10, 250),
-                scrollMultiplier = obj.optInt("scroll_multiplier", 1).coerceIn(1, 10),
-                softFire = obj.optBoolean("soft_fire", true),
-                shortcuts = scMap,
-                buttonMacros = mcMap,
+        fun fromJson(obj: JSONObject): G1Settings {
+            val stages = obj.optJSONArray("dpi_stages")?.let { arr ->
+                (0 until arr.length()).map { DpiStage.fromJson(arr.optJSONObject(it)) }
+            } ?: G1Tables.DEFAULT_DPI_STAGES.map { DpiStage(it.first, it.second) }
+            val keys = obj.optJSONObject("keys")?.let { kobj ->
+                kobj.keys().asSequence().associate { it.toInt() to kobj.getLong(it) }
+            } ?: G1Tables.DEFAULT_KEYS
+            val macros = obj.optJSONArray("macros")?.let { arr ->
+                (0 until arr.length()).map { MacroDef.fromJson(arr.optJSONObject(it)) }
+            } ?: emptyList()
+            return G1Settings(
+                profile = obj.optInt("profile", 0),
+                dpiStages = if (stages.isEmpty())
+                    G1Tables.DEFAULT_DPI_STAGES.map { DpiStage(it.first, it.second) }
+                else stages,
+                activeStage = obj.optInt("active_stage", G1Tables.DEFAULT_ACTIVE_STAGE),
+                pollingRateHz = obj.optInt("polling_rate_hz", G1Tables.DEFAULT_POLLING_RATE_HZ),
+                debounceMs = obj.optInt("debounce_ms", G1Tables.DEFAULT_DEBOUNCE_MS),
+                lodMm = obj.optInt("lod_mm", G1Tables.DEFAULT_LOD_MM),
+                rippleControl = obj.optBoolean("ripple_control", false),
+                linearCalibration = obj.optBoolean("linear_calibration", false),
+                xyIndependent = obj.optBoolean("xy_independent", false),
+                sleep24gIdleMin = obj.optInt("sleep_24g_idle_min", 3),
+                sleep24gDeepMin = obj.optInt("sleep_24g_deep_min", 10),
+                sleepBleIdleMin = obj.optInt("sleep_ble_idle_min", 3),
+                sleepBleDeepMin = obj.optInt("sleep_ble_deep_min", 10),
+                keys = keys,
+                macros = macros,
             )
         }
+
+        fun default(): G1Settings = G1Settings()
     }
 }
 
+data class DpiStage(val x: Int = 1600, val y: Int = 1600, val enabled: Boolean = true) {
+    fun toJson(): JSONObject = JSONObject().apply {
+        put("x", x); put("y", y); put("enabled", enabled)
+    }
+
+    companion object {
+        fun fromJson(obj: JSONObject): DpiStage = DpiStage(
+            x = obj.optInt("x", 1600).coerceIn(50, 26000),
+            y = obj.optInt("y", 1600).coerceIn(50, 26000),
+            enabled = obj.optBoolean("enabled", true),
+        )
+    }
+}
+
+/** One notification parsed from an input report, or a battery level from GATT. */
+data class TelemetryEvent(
+    val kind: String = "battery",
+    val index: Int = 0,
+    val batteryPercent: Int? = null,
+) {
+    companion object {
+        fun fromUsage(usage: Int): TelemetryEvent? = when ((usage shr 8) and 0xFF) {
+            0x10 -> TelemetryEvent("profile", usage and 0x0F)
+            0x11 -> TelemetryEvent("settings", (usage shr 4) and 0x0F)
+            else -> null
+        }
+    }
+}

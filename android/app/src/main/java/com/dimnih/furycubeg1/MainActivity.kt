@@ -1,4 +1,4 @@
-package com.dimnih.furycubeg11
+package com.dimnih.furycubeg1
 
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -72,15 +72,15 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.dimnih.furycubeg11.transport.UsbOtgTransport
-import com.dimnih.furycubeg11.ui.ButtonsScreen
-import com.dimnih.furycubeg11.ui.FuryCubeTheme
-import com.dimnih.furycubeg11.ui.HomeScreen
-import com.dimnih.furycubeg11.ui.HubColors
-import com.dimnih.furycubeg11.ui.MoreScreen
-import com.dimnih.furycubeg11.ui.PacketInspectorSheet
-import com.dimnih.furycubeg11.ui.TuneScreen
-import com.dimnih.furycubeg11.viewmodel.HubViewModel
+import com.dimnih.furycubeg1.transport.UsbOtgTransport
+import com.dimnih.furycubeg1.ui.ButtonsScreen
+import com.dimnih.furycubeg1.ui.FuryCubeTheme
+import com.dimnih.furycubeg1.ui.HomeScreen
+import com.dimnih.furycubeg1.ui.HubColors
+import com.dimnih.furycubeg1.ui.MoreScreen
+import com.dimnih.furycubeg1.ui.PacketInspectorSheet
+import com.dimnih.furycubeg1.ui.TuneScreen
+import com.dimnih.furycubeg1.viewmodel.HubViewModel
 
 private data class NavTab(val label: String, val icon: ImageVector)
 
@@ -178,7 +178,7 @@ fun FuryCubeHubApp(vm: HubViewModel) {
                                 ),
                             )
                             Column(modifier = Modifier.weight(1f)) {
-                                Text("FURYCUBE G11", color = HubColors.Text, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                                Text("FURYCUBE G1", color = HubColors.Text, fontWeight = FontWeight.Bold, fontSize = 15.sp)
                                 Text(
                                     state.busyLabel ?: "${state.transportKind.shortLabel} • ${state.status.deviceLabel}",
                                     color = HubColors.Muted,

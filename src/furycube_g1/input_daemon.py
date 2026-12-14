@@ -1,8 +1,8 @@
-"""Pengatur kecepatan scroll G11 (software, via evdev grab + uinput).
+"""Scroll-speed helper for the FuryCube G1 (software, via evdev grab + uinput).
 
-Firmware G11 tidak punya register kecepatan scroll (tidak ada di FURYCUBE.exe),
-jadi kecepatan scroll dikalikan di sisi host: daemon ini meng-grab node evdev
-mouse G11, meneruskan semua event ke perangkat uinput virtual, dan mengalikan
+The G1 firmware has no scroll-speed register (none in G1 MOUSE.exe),
+so the wheel speed is multiplied on the host: this daemon grabs the mouse's
+evdev node, forwards every event to a virtual uinput device and multiplies
 event roda (REL_WHEEL / REL_WHEEL_HI_RES / REL_HWHEEL*).
 """
 
@@ -20,7 +20,7 @@ EV_SYN, EV_KEY, EV_REL = 0x00, 0x01, 0x02
 REL_HWHEEL, REL_WHEEL, REL_WHEEL_HI_RES, REL_HWHEEL_HI_RES = 0x06, 0x08, 0x0B, 0x0C
 WHEEL_CODES = {REL_WHEEL, REL_WHEEL_HI_RES}
 
-VENDOR_ID = "1d57"
+VENDOR_ID = "320f"
 EVENT_FMT = "llHHi"
 EVENT_SIZE = struct.calcsize(EVENT_FMT)
 
@@ -50,7 +50,7 @@ PID_FILE = RUN_DIR / "furycube-g1-scroll.pid"
 
 
 def find_mouse_event_node() -> str | None:
-    """Return the evdev node of the G11 pointer (the one with a scroll wheel)."""
+    """Return the evdev node of the G1 pointer (the one with a scroll wheel)."""
     for ev in sorted(Path("/sys/class/input").glob("event*")):
         dev = ev / "device"
         try:
@@ -59,7 +59,7 @@ def find_mouse_event_node() -> str | None:
             rel = int((dev / "capabilities" / "rel").read_text().strip().split()[-1] or "0", 16)
         except (OSError, ValueError):
             continue
-        if vid == VENDOR_ID and "G11" in name and rel & (1 << REL_WHEEL) and "boost" not in name:
+        if vid == VENDOR_ID and rel & (1 << REL_WHEEL) and "boost" not in name:
             return f"/dev/input/{ev.name}"
     return None
 
@@ -97,7 +97,7 @@ def run_daemon(multiplier: int, node: str | None = None, fire_ms: int = 0) -> in
     multiplier = max(1, min(20, int(multiplier)))
     node = node or find_mouse_event_node()
     if node is None:
-        print("error: G11 evdev node not found.", file=sys.stderr)
+        print("error: G1 evdev node not found.", file=sys.stderr)
         return 1
     try:
         src = os.open(node, os.O_RDWR)
@@ -132,7 +132,7 @@ def run_daemon(multiplier: int, node: str | None = None, fire_ms: int = 0) -> in
     for r in rels:
         fcntl.ioctl(dst, UI_SET_RELBIT, r)
     # struct uinput_setup: input_id(4*u16) + name[80] + ff_effects_max(u32)
-    setup = struct.pack("<HHHH80sI", 0x03, int(VENDOR_ID, 16), 0xFA60, 1, b"G11 Scroll Boost", 0)
+    setup = struct.pack("<HHHH80sI", 0x03, int(VENDOR_ID, 16), 0x226E, 1, b"G1 Scroll Boost", 0)
     fcntl.ioctl(dst, UI_DEV_SETUP, setup)
     fcntl.ioctl(dst, UI_DEV_CREATE)
     time.sleep(0.2)

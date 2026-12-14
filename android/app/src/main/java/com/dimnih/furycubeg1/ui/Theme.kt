@@ -1,11 +1,11 @@
-package com.dimnih.furycubeg11.ui
+package com.dimnih.furycubeg1.ui
 
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 
-/** Flat dark palette matching the Linux desktop FuryCube G11 Hub (`#0f1012`, `#141516`, `#5e6ad2`). */
+/** Flat dark palette matching the Linux desktop FuryCube G1 Hub (`#0f1012`, `#141516`, `#5e6ad2`). */
 object HubColors {
     val Background = Color(0xFF0F1012)
     val Surface = Color(0xFF141516)

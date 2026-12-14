@@ -51,8 +51,8 @@ def usage_page_name(page: int) -> str:
 def is_vendor_page(page: int) -> bool:
     """Tell whether a usage page is unusual for a mouse (private channel candidate).
 
-    Besides the official vendor range 0xFF00-0xFFFF, the G11 dongle uses pages
-    0x0A and 0x0B (Ordinal/Telephony) for its configuration channel.
+    Only the official vendor range 0xFF00-0xFFFF matters here; the G1's
+    configuration channel lives on page 0xFF1C.
 
     Args:
         page: HID usage page number.
@@ -60,7 +60,7 @@ def is_vendor_page(page: int) -> bool:
     Returns:
         True if the page is a candidate for a vendor-private channel.
     """
-    return 0xFF00 <= page <= 0xFFFF or page in (0x0A, 0x0B)
+    return 0xFF00 <= page <= 0xFFFF
 
 
 @dataclass(frozen=True)

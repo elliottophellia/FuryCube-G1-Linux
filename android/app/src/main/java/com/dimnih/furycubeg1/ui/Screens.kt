@@ -1,4 +1,4 @@
-package com.dimnih.furycubeg11.ui
+package com.dimnih.furycubeg1.ui
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -28,7 +28,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Bluetooth
 import androidx.compose.material.icons.outlined.Bolt
 import androidx.compose.material.icons.outlined.Lan
-import androidx.compose.material.icons.outlined.LightMode
 import androidx.compose.material.icons.outlined.Memory
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Speed
@@ -75,14 +74,14 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.dimnih.furycubeg11.protocol.ActionCategory
-import com.dimnih.furycubeg11.protocol.G11Encoding
-import com.dimnih.furycubeg11.protocol.G11Packets
-import com.dimnih.furycubeg11.protocol.G11Tables
-import com.dimnih.furycubeg11.protocol.RgbColor
-import com.dimnih.furycubeg11.transport.TransportKind
-import com.dimnih.furycubeg11.viewmodel.HubUiState
-import com.dimnih.furycubeg11.viewmodel.HubViewModel
+import com.dimnih.furycubeg1.protocol.ActionCategory
+import com.dimnih.furycubeg1.protocol.DpiStage
+import com.dimnih.furycubeg1.protocol.G1Encoding
+import com.dimnih.furycubeg1.protocol.G1Packets
+import com.dimnih.furycubeg1.protocol.G1Tables
+import com.dimnih.furycubeg1.transport.TransportKind
+import com.dimnih.furycubeg1.viewmodel.HubUiState
+import com.dimnih.furycubeg1.viewmodel.HubViewModel
 import kotlin.math.roundToInt
 
 // -----------------------------------------------------------------------------
@@ -95,8 +94,7 @@ fun HomeScreen(
     onRequestBlePermissions: () -> Unit,
     onOpenInspector: () -> Unit,
 ) {
-    val activeDpi = state.settings.dpiStages.getOrElse(state.settings.activeDpiStage - 1) { 1600 }
-    val lightInfo = G11Tables.LIGHT_MODES.getOrNull(state.settings.lightMode)
+    val activeDpi = state.settings.dpiStages.getOrElse(state.settings.activeStage) { DpiStage() }.x
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val wide = maxWidth >= 640.dp
@@ -108,14 +106,10 @@ fun HomeScreen(
                 Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.Top) {
                     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         MouseHeroVisual(
-                            lightMode = state.settings.lightMode,
-                            lightColor = state.settings.lightColor,
-                            lightSpeed = state.settings.lightSpeed,
-                            lightBrightness = state.settings.lightBrightness,
                             activeDpi = activeDpi,
                             batteryPercent = state.status.batteryPercent,
                         )
-                        QuickControlsRow(state, vm, activeDpi, lightInfo?.label ?: "Rainbow Wave")
+                        QuickControlsRow(state, vm, activeDpi)
                     }
                     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         ConnectionPanel(state, vm, onRequestBlePermissions, onOpenInspector)
@@ -123,14 +117,10 @@ fun HomeScreen(
                 }
             } else {
                 MouseHeroVisual(
-                    lightMode = state.settings.lightMode,
-                    lightColor = state.settings.lightColor,
-                    lightSpeed = state.settings.lightSpeed,
-                    lightBrightness = state.settings.lightBrightness,
                     activeDpi = activeDpi,
                     batteryPercent = state.status.batteryPercent,
                 )
-                QuickControlsRow(state, vm, activeDpi, lightInfo?.label ?: "Rainbow Wave")
+                QuickControlsRow(state, vm, activeDpi)
                 ConnectionPanel(state, vm, onRequestBlePermissions, onOpenInspector)
             }
             Spacer(Modifier.height(12.dp))
@@ -139,12 +129,12 @@ fun HomeScreen(
 }
 
 @Composable
-private fun QuickControlsRow(state: HubUiState, vm: HubViewModel, activeDpi: Int, lightName: String) {
+private fun QuickControlsRow(state: HubUiState, vm: HubViewModel, activeDpi: Int) {
     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         QuickTile(
             icon = Icons.Outlined.Speed,
             title = "$activeDpi DPI",
-            sub = "Stage ${state.settings.activeDpiStage} • Tap",
+            sub = "Stage ${state.settings.activeStage + 1} • Tap",
             modifier = Modifier.weight(1f),
             onClick = { vm.cycleDpiStage() },
         )
@@ -160,13 +150,13 @@ private fun QuickControlsRow(state: HubUiState, vm: HubViewModel, activeDpi: Int
             },
         )
         QuickTile(
-            icon = Icons.Outlined.LightMode,
-            title = lightName,
-            sub = "RGB • Tap",
+            icon = Icons.Outlined.Speed,
+            title = "${state.settings.lodMm} mm",
+            sub = "LOD • Tap",
             modifier = Modifier.weight(1f),
             onClick = {
-                val next = if (state.settings.lightMode == 0) 7 else 0
-                vm.updateSettings { it.copy(lightMode = next) }
+                val next = if (state.settings.lodMm == 1) 2 else 1
+                vm.updateSettings { it.copy(lodMm = next) }
             },
         )
     }
@@ -240,7 +230,7 @@ private fun ConnectionPanel(
                     BleRadarPulse(scanning = state.bleScanning)
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            if (state.bleScanning) "Scanning nearby G11 mice..." else "Bluetooth LE Scanner",
+                            if (state.bleScanning) "Scanning nearby G1 mice..." else "Bluetooth LE Scanner",
                             color = HubColors.Text,
                             fontWeight = FontWeight.SemiBold,
                             fontSize = 14.sp,
@@ -266,21 +256,21 @@ private fun ConnectionPanel(
                             enabled = !state.bleScanning,
                             colors = ButtonDefaults.buttonColors(containerColor = HubColors.Accent),
                             modifier = Modifier.weight(1f),
-                        ) { Text(if (state.bleScanning) "Scanning..." else "Scan G11 Bluetooth") }
+                        ) { Text(if (state.bleScanning) "Scanning..." else "Scan G1 Bluetooth") }
                         if (state.status.connected) {
                             OutlinedButton(onClick = { vm.disconnectBle() }) { Text("Disconnect", color = HubColors.Danger) }
                         }
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Checkbox(checked = showAllBle, onCheckedChange = { showAllBle = it })
-                        Text("Show all nearby BLE devices (not only G11*)", color = HubColors.Muted, fontSize = 12.sp)
+                        Text("Show all nearby BLE devices (not only G1*)", color = HubColors.Muted, fontSize = 12.sp)
                     }
                     state.bleCandidates.forEach { dev ->
                         Surface(
                             modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).clickable { vm.connectBle(dev.address) },
                             color = HubColors.Background,
                             shape = RoundedCornerShape(8.dp),
-                            border = BorderStroke(1.dp, if (dev.isG11Match) HubColors.Accent else HubColors.Border),
+                            border = BorderStroke(1.dp, if (dev.isG1Match) HubColors.Accent else HubColors.Border),
                         ) {
                             Row(modifier = Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Column(modifier = Modifier.weight(1f)) {
@@ -349,7 +339,7 @@ private fun ConnectionPanel(
             }
 
             TransportKind.SIMULATOR -> {
-                Text("Offline G11 register simulator active (`0x04–0x09`). Great for trying layouts without hardware.", color = HubColors.Muted, fontSize = 12.sp)
+                Text("Offline G1 register simulator active (`0x04–0x09`). Great for trying layouts without hardware.", color = HubColors.Muted, fontSize = 12.sp)
             }
         }
 
@@ -382,14 +372,14 @@ fun ButtonsScreen(state: HubUiState, vm: HubViewModel) {
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             Text("Buttons", color = HubColors.Text, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
-            Text("Tap any numbered hotspot on the G11 photo to remap it.", color = HubColors.Muted, fontSize = 13.sp)
+            Text("Tap any numbered hotspot on the G1 photo to remap it.", color = HubColors.Muted, fontSize = 13.sp)
 
             if (wide) {
                 Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.Top) {
                     HubCard(title = "Tap a Button", modifier = Modifier.weight(1.2f)) {
                         InteractiveMouseDiagram(
                             selectedSlot = slot,
-                            buttonIds = state.settings.buttons,
+                            buttonIds = state.settings.keys.toList().sortedBy { it.first }.map { it.second.toInt() },
                             onSelectSlot = { s -> vm.selectButtonSlot(s) },
                         )
                     }
@@ -401,7 +391,7 @@ fun ButtonsScreen(state: HubUiState, vm: HubViewModel) {
                 HubCard(title = "Tap a Button to Customize") {
                     InteractiveMouseDiagram(
                         selectedSlot = slot,
-                        buttonIds = state.settings.buttons,
+                        buttonIds = state.settings.keys.toList().sortedBy { it.first }.map { it.second.toInt() },
                         onSelectSlot = { s ->
                             vm.selectButtonSlot(s)
                             sheetOpen = true
@@ -409,8 +399,8 @@ fun ButtonsScreen(state: HubUiState, vm: HubViewModel) {
                     )
                     // Clean chip list for quick glance & tap
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        G11Tables.PHYSICAL_CONTROLS.forEach { ctrl ->
-                            val actName = G11Tables.BUTTON_ACTIONS[state.settings.buttons.getOrElse(ctrl.slot) { 0 }]?.label ?: "?"
+                        G1Tables.PHYSICAL_CONTROLS.forEach { ctrl ->
+                            val actName = G1Tables.BUTTON_ACTIONS[state.settings.keys.getOrElse(ctrl.slot) { 0xA00000L }.toInt()]?.label ?: "Custom"
                             FilterChip(
                                 selected = ctrl.slot == slot,
                                 onClick = {
@@ -429,39 +419,20 @@ fun ButtonsScreen(state: HubUiState, vm: HubViewModel) {
             }
 
             HubCard(
-                title = "Fire Button (Auto-Click)",
-                subtitle = "Hold the physical Fire button to rapid-click at your chosen speed.",
+                title = "Button Debounce",
+                subtitle = "The G1 has no Fire button; debounce is the only click-tuning it offers.",
             ) {
-                val ms = state.settings.fireDelayMs
-                Slider(
-                    value = (ms / 10).toFloat(),
-                    onValueChange = { v -> vm.updateSettings { it.copy(fireDelayMs = (v.roundToInt().coerceIn(1, 25)) * 10) } },
-                    valueRange = 1f..25f,
-                    steps = 23,
-                    colors = SliderDefaults.colors(thumbColor = HubColors.Text, activeTrackColor = HubColors.Accent),
-                )
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf(10 to "10ms Max", 20 to "20ms Fast", 50 to "50ms Med", 100 to "100ms Slow").forEach { (v, lbl) ->
+                    G1Tables.DEBOUNCE_MS.forEach { v ->
                         FilterChip(
-                            selected = ms == v,
-                            onClick = { vm.updateSettings { it.copy(fireDelayMs = v) } },
-                            label = { Text(lbl, fontSize = 11.sp) },
+                            selected = state.settings.debounceMs == v,
+                            onClick = { vm.updateSettings { it.copy(debounceMs = v) } },
+                            label = { Text("${v} ms", fontSize = 11.sp) },
                         )
                     }
                 }
-                FireAutoClickTestPad(intervalMs = ms)
-            }
-
-            HubCard(title = "Scroll Wheel Speed (${state.settings.scrollMultiplier}x)") {
-                Slider(
-                    value = state.settings.scrollMultiplier.toFloat(),
-                    onValueChange = { v -> vm.updateSettings { it.copy(scrollMultiplier = v.roundToInt().coerceIn(1, 10)) } },
-                    valueRange = 1f..10f,
-                    steps = 8,
-                    colors = SliderDefaults.colors(thumbColor = HubColors.Text, activeTrackColor = HubColors.Accent),
-                )
                 OutlinedButton(onClick = { vm.restoreDefaultButtons() }, modifier = Modifier.fillMaxWidth()) {
-                    Text("Reset All 9 Buttons to Default", color = HubColors.Text)
+                    Text("Reset All Keys to Default", color = HubColors.Text)
                 }
             }
             Spacer(Modifier.height(12.dp))
@@ -485,9 +456,9 @@ private fun ButtonSlotEditorCard(
     slot: Int,
     onDone: (() -> Unit)? = null,
 ) {
-    val ctrl = G11Tables.PHYSICAL_CONTROLS.firstOrNull { it.slot == slot }
-    val currentBid = state.settings.buttons.getOrElse(slot) { 0 }
-    val currentAction = G11Tables.BUTTON_ACTIONS[currentBid]
+    val ctrl = G1Tables.PHYSICAL_CONTROLS.firstOrNull { it.slot == slot }
+    val currentBid = state.settings.keys.getOrElse(slot) { 0xA00000L }.toInt()
+    val currentAction = G1Tables.BUTTON_ACTIONS[currentBid]
     var categoryFilter by remember { mutableStateOf<ActionCategory?>(null) }
     var actionMenuOpen by remember { mutableStateOf(false) }
     var shortcutDialogOpen by remember { mutableStateOf(false) }
@@ -499,7 +470,7 @@ private fun ButtonSlotEditorCard(
             color = HubColors.Text, fontWeight = FontWeight.Bold, fontSize = 16.sp,
         )
         Text(
-            "Current: ${currentAction?.label ?: "Disabled"} • Slot $slot (${currentAction?.let { "%02X %02X %02X".format(it.b0, it.b1, it.b2) } ?: "--"})",
+            "Current: ${currentAction?.label ?: "Custom"} • Key $slot (${("%06X".format(currentBid))})",
             color = HubColors.Muted, fontSize = 12.sp,
         )
 
@@ -519,7 +490,7 @@ private fun ButtonSlotEditorCard(
             ) {
                 Text("Action: ${currentAction?.label ?: "Pick"}", color = HubColors.Text)
             }
-            val filtered = G11Tables.BUTTON_ACTIONS_LIST.filter { categoryFilter == null || it.category == categoryFilter }
+            val filtered = G1Tables.BUTTON_ACTIONS_LIST.filter { categoryFilter == null || it.category == categoryFilter }
             DropdownMenu(
                 expanded = actionMenuOpen,
                 onDismissRequest = { actionMenuOpen = false },
@@ -537,17 +508,19 @@ private fun ButtonSlotEditorCard(
             }
         }
 
-        if (currentBid == 16) {
-            val (modMask, hidKey) = state.settings.shortcuts[slot] ?: (0x01 to 0x06)
+        val assignment = state.settings.keys.getOrElse(slot) { 0xA00000L }
+        if (assignment ushr 16 == 0x16L) {
+            val modMask = (assignment and 0x0F).toInt()
+            val hidKey = ((assignment shr 8) and 0xFF).toInt()
             Button(
                 onClick = { shortcutDialogOpen = true },
                 colors = ButtonDefaults.buttonColors(containerColor = HubColors.Accent),
                 modifier = Modifier.fillMaxWidth(),
-            ) { Text("Shortcut: ${G11Tables.formatShortcut(modMask, hidKey)}") }
+            ) { Text("Shortcut: ${G1Tables.formatShortcut(modMask, hidKey)}") }
         }
 
-        if (currentBid == 17) {
-            val mSlot = state.settings.buttonMacros[slot] ?: 0
+        if (assignment ushr 16 == 0x12L) {
+            val mSlot = (assignment and 0x0F).toInt()
             Box {
                 OutlinedButton(onClick = { macroMenuOpen = true }, modifier = Modifier.fillMaxWidth()) {
                     val mName = state.macros.getOrNull(mSlot)?.name ?: "Macro ${mSlot + 1}"
@@ -561,7 +534,7 @@ private fun ButtonSlotEditorCard(
                     state.macros.forEachIndexed { idx, macro ->
                         DropdownMenuItem(
                             text = { Text("Slot ${idx + 1}: ${macro.name}", color = HubColors.Text) },
-                            onClick = { macroMenuOpen = false; vm.setSlotMacro(slot, idx) },
+                            onClick = { macroMenuOpen = false; vm.setKeyMacro(slot, idx) },
                         )
                     }
                 }
@@ -576,13 +549,12 @@ private fun ButtonSlotEditorCard(
     }
 
     if (shortcutDialogOpen) {
-        val (curMod, curKey) = state.settings.shortcuts[slot] ?: (0x01 to 0x06)
         ShortcutComposerDialog(
-            initialModMask = curMod,
-            initialHidKey = curKey,
+            initialModMask = (assignment and 0x0F).toInt(),
+            initialHidKey = ((assignment shr 8) and 0xFF).toInt(),
             onDismiss = { shortcutDialogOpen = false },
             onConfirm = { m, k ->
-                vm.setSlotShortcut(slot, m, k)
+                vm.setKeyShortcut(slot, m, k)
                 shortcutDialogOpen = false
             },
         )
@@ -590,7 +562,7 @@ private fun ButtonSlotEditorCard(
 }
 
 // -----------------------------------------------------------------------------
-// 3. Tune Screen — Segmented DPI & Sensor / RGB Studio & Power
+// 3. Tune Screen — Segmented DPI & Sensor / Power
 // -----------------------------------------------------------------------------
 @Composable
 fun TuneScreen(state: HubUiState, vm: HubViewModel) {
@@ -598,52 +570,40 @@ fun TuneScreen(state: HubUiState, vm: HubViewModel) {
 
     Column(modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         SegmentedToggle(
-            options = listOf("DPI & Sensor", "RGB & Power"),
+            options = listOf("DPI & Sensor", "Power"),
             selectedIndex = subTab,
             onSelect = { subTab = it },
         )
-        if (subTab == 0) DpiAndSensorContent(state, vm) else LightingContent(state, vm)
+        if (subTab == 0) DpiAndSensorContent(state, vm) else PowerContent(state, vm)
     }
 }
 
 @Composable
 private fun DpiAndSensorContent(state: HubUiState, vm: HubViewModel) {
     val cfg = state.settings
-    var colorDialogStage by remember { mutableStateOf<Int?>(null) }
-    val activeIdx = (cfg.activeDpiStage - 1).coerceIn(0, 7)
-    val activeDpi = cfg.dpiStages[activeIdx]
+    val activeIdx = cfg.activeStage.coerceIn(0, cfg.dpiStages.lastIndex)
+    val active = cfg.dpiStages[activeIdx]
+    val activeDpi = active.x
 
     Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        HubCard(title = "Active DPI Stage (${cfg.activeDpiStage}/8 • $activeDpi DPI)") {
+        HubCard(title = "Active DPI Stage (${activeIdx + 1}/${cfg.dpiStages.size} • $activeDpi DPI)") {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                for (i in 0 until 4) {
-                    StageChip(i + 1, cfg.dpiStages[i], cfg.activeDpiStage == i + 1, cfg.dpiColors[i], Modifier.weight(1f)) {
-                        vm.setActiveDpiStage(i + 1)
-                    }
-                }
-            }
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                for (i in 4 until 8) {
-                    StageChip(i + 1, cfg.dpiStages[i], cfg.activeDpiStage == i + 1, cfg.dpiColors[i], Modifier.weight(1f)) {
+                for (i in cfg.dpiStages.indices) {
+                    StageChip(i + 1, cfg.dpiStages[i].x, cfg.activeStage == i, Modifier.weight(1f)) {
                         vm.setActiveDpiStage(i + 1)
                     }
                 }
             }
 
-            // Edit active stage directly (clean single-stage focus!)
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Checkbox(checked = cfg.dpiEnabled[activeIdx], onCheckedChange = { vm.toggleDpiStage(activeIdx, it) })
+                Checkbox(checked = active.enabled, onCheckedChange = { vm.toggleDpiStage(activeIdx, it) })
                 Text("Enable Stage ${activeIdx + 1}", color = HubColors.Text, modifier = Modifier.weight(1f))
-                val c = cfg.dpiColors[activeIdx]
-                Box(
-                    modifier = Modifier.size(26.dp).clip(CircleShape).background(Color(c.r, c.g, c.b))
-                        .border(1.dp, HubColors.BorderStrong, CircleShape).clickable { colorDialogStage = activeIdx },
-                )
             }
+            Text("X: ${active.x} dpi • Y: ${active.y} dpi", color = HubColors.Muted, fontSize = 12.sp)
             Slider(
                 value = activeDpi.toFloat(),
                 onValueChange = { vm.setDpiValue(activeIdx, it.roundToInt()) },
-                valueRange = 50f..22000f,
+                valueRange = 50f..26000f,
                 colors = SliderDefaults.colors(thumbColor = HubColors.Text, activeTrackColor = HubColors.Accent),
             )
             val step = if (activeDpi <= 10000) 50 else 100
@@ -654,7 +614,7 @@ private fun DpiAndSensorContent(state: HubUiState, vm: HubViewModel) {
             InteractiveDpiPad(activeDpi = activeDpi)
         }
 
-        HubCard(title = "Report Rate & LOD") {
+        HubCard(title = "Report Rate, LOD & Sensor") {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 listOf(125 to "Saver", 250 to "Office", 500 to "Gaming", 1000 to "Esports").forEach { (hz, tag) ->
                     val sel = cfg.pollingRateHz == hz
@@ -684,117 +644,72 @@ private fun DpiAndSensorContent(state: HubUiState, vm: HubViewModel) {
                     }
                 }
             }
-            Text("Debounce: ${cfg.debounceMs} ms", color = HubColors.Text, fontSize = 13.sp)
-            Slider(
-                value = (cfg.debounceMs / 2).toFloat(),
-                onValueChange = { v -> vm.updateSettings { it.copy(debounceMs = (v.roundToInt().coerceIn(2, 25)) * 2) } },
-                valueRange = 2f..25f,
-                steps = 22,
-                colors = SliderDefaults.colors(thumbColor = HubColors.Text, activeTrackColor = HubColors.Accent),
-            )
-            ToggleRow("Motion Sync", "Aligns sensor frames with USB polling", cfg.motionSync) { v -> vm.updateSettings { it.copy(motionSync = v) } }
-            ToggleRow("Angle Snap", "Straightens strokes", cfg.angleSnap) { v -> vm.updateSettings { it.copy(angleSnap = v) } }
-            ToggleRow("Ripple Control", "High-DPI smoothing", cfg.rippleControl) { v -> vm.updateSettings { it.copy(rippleControl = v) } }
-            ToggleRow("Keys 2+4 Light Hotkey", "Cycle RGB modes on the mouse", cfg.moveWake) { v -> vm.updateSettings { it.copy(moveWake = v) } }
-        }
-        Spacer(Modifier.height(12.dp))
-    }
-
-    colorDialogStage?.let { idx ->
-        ColorPickerDialog(
-            title = "Stage ${idx + 1} LED Color",
-            initial = cfg.dpiColors[idx],
-            onDismiss = { colorDialogStage = null },
-            onConfirm = { rgb -> vm.setDpiColor(idx, rgb); colorDialogStage = null },
-        )
-    }
-}
-
-@Composable
-private fun LightingContent(state: HubUiState, vm: HubViewModel) {
-    val cfg = state.settings
-    val modeInfo = G11Tables.LIGHT_MODES.getOrElse(cfg.lightMode) { G11Tables.LIGHT_MODES[7] }
-    var colorDialogOpen by remember { mutableStateOf(false) }
-
-    Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        MouseHeroVisual(
-            lightMode = cfg.lightMode,
-            lightColor = cfg.lightColor,
-            lightSpeed = cfg.lightSpeed,
-            lightBrightness = cfg.lightBrightness,
-            activeDpi = cfg.dpiStages.getOrElse(cfg.activeDpiStage - 1) { 1600 },
-            batteryPercent = state.status.batteryPercent,
-        )
-
-        HubCard(title = "RGB Lighting (${modeInfo.label})") {
-            LiveRgbPreviewBar(cfg.lightMode, cfg.lightColor, cfg.lightSpeed, cfg.lightBrightness)
-            Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                G11Tables.LIGHT_MODES.forEach { m ->
-                    FilterChip(
-                        selected = m.id == cfg.lightMode,
-                        onClick = { vm.updateSettings { it.copy(lightMode = m.id) } },
-                        label = { Text(m.label, fontSize = 11.sp) },
-                        colors = FilterChipDefaults.filterChipColors(selectedContainerColor = HubColors.AccentSoft, selectedLabelColor = Color.White),
-                    )
-                }
-            }
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Text("Color", color = if (modeInfo.supportsColor) HubColors.Text else HubColors.Muted)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    listOf(RgbColor(0, 210, 255), RgbColor(255, 60, 60), RgbColor(40, 230, 120), RgbColor(94, 106, 210)).forEach { sw ->
-                        Box(
-                            modifier = Modifier.size(26.dp).clip(CircleShape).background(Color(sw.r, sw.g, sw.b))
-                                .border(1.dp, HubColors.BorderStrong, CircleShape)
-                                .clickable(enabled = modeInfo.supportsColor) { vm.updateSettings { it.copy(lightColor = sw) } },
-                        )
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                G1Tables.DEBOUNCE_MS.forEach { v ->
+                    val sel = cfg.debounceMs == v
+                    Surface(
+                        modifier = Modifier.weight(1f).clip(RoundedCornerShape(8.dp)).clickable { vm.updateSettings { it.copy(debounceMs = v) } },
+                        color = if (sel) HubColors.AccentSoft else HubColors.Background,
+                        shape = RoundedCornerShape(8.dp),
+                        border = BorderStroke(1.dp, if (sel) HubColors.Accent else HubColors.BorderStrong),
+                    ) {
+                        Text("$v ms", color = HubColors.Text, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, modifier = Modifier.padding(vertical = 10.dp))
                     }
-                    OutlinedButton(onClick = { colorDialogOpen = true }, enabled = modeInfo.supportsColor) { Text("Custom", color = HubColors.Text, fontSize = 12.sp) }
                 }
             }
-            Text("Brightness (Static): ${cfg.lightBrightness}/8", color = if (modeInfo.supportsBrightness) HubColors.Text else HubColors.Muted, fontSize = 12.sp)
-            Slider(value = cfg.lightBrightness.toFloat(), onValueChange = { v -> vm.updateSettings { it.copy(lightBrightness = v.roundToInt().coerceIn(1, 8)) } }, valueRange = 1f..8f, steps = 6, enabled = modeInfo.supportsBrightness)
-            Text("Speed: ${cfg.lightSpeed}/8", color = if (modeInfo.supportsSpeed) HubColors.Text else HubColors.Muted, fontSize = 12.sp)
-            Slider(value = cfg.lightSpeed.toFloat(), onValueChange = { v -> vm.updateSettings { it.copy(lightSpeed = v.roundToInt().coerceIn(4, 8)) } }, valueRange = 4f..8f, steps = 3, enabled = modeInfo.supportsSpeed)
-        }
-
-        HubCard(title = "Power Saving") {
-            Text("Dim lights after idle: ${"%.1f".format(cfg.sleepTimeHalfMin * 0.5)} min", color = HubColors.Text, fontSize = 13.sp)
-            Slider(value = cfg.sleepTimeHalfMin.toFloat(), onValueChange = { v -> vm.updateSettings { it.copy(sleepTimeHalfMin = v.roundToInt().coerceIn(1, 60)) } }, valueRange = 1f..60f)
-            Text("Deep sleep after idle: ${cfg.sleepTimerMin} min", color = HubColors.Text, fontSize = 13.sp)
-            Slider(value = cfg.sleepTimerMin.toFloat(), onValueChange = { v -> vm.updateSettings { it.copy(sleepTimerMin = v.roundToInt().coerceIn(1, 60)) } }, valueRange = 1f..60f)
+            ToggleRow("Ripple Control", "High-DPI smoothing", cfg.rippleControl) { v -> vm.updateSettings { it.copy(rippleControl = v) } }
+            ToggleRow("Linear Calibration", "Straightens strokes", cfg.linearCalibration) { v -> vm.updateSettings { it.copy(linearCalibration = v) } }
+            ToggleRow("Independent X/Y DPI", "Separate horizontal/vertical resolution", cfg.xyIndependent) { v -> vm.updateSettings { it.copy(xyIndependent = v) } }
         }
         Spacer(Modifier.height(12.dp))
-    }
-
-    if (colorDialogOpen) {
-        ColorPickerDialog(
-            title = "Effect RGB Color",
-            initial = cfg.lightColor,
-            onDismiss = { colorDialogOpen = false },
-            onConfirm = { rgb -> vm.updateSettings { it.copy(lightColor = rgb) }; colorDialogOpen = false },
-        )
     }
 }
 
 @Composable
-private fun StageChip(stage: Int, dpi: Int, selected: Boolean, dot: RgbColor, modifier: Modifier, onClick: () -> Unit) {
-    Surface(
-        modifier = modifier.clip(RoundedCornerShape(8.dp)).clickable(onClick = onClick),
-        color = if (selected) HubColors.AccentSoft else HubColors.Background,
-        shape = RoundedCornerShape(8.dp),
-        border = BorderStroke(1.dp, if (selected) HubColors.Accent else HubColors.BorderStrong),
-    ) {
-        Column(modifier = Modifier.padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                Box(modifier = Modifier.size(6.dp).clip(CircleShape).background(Color(dot.r, dot.g, dot.b)))
-                Text("S$stage", color = if (selected) Color.White else HubColors.Muted, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+private fun PowerContent(state: HubUiState, vm: HubViewModel) {
+    val cfg = state.settings
+    Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        HubCard(title = "Wireless Sleep Timers") {
+            Text("Deep sleep stops the radio after inactivity; wake by clicking a button.", color = HubColors.Muted, fontSize = 12.sp)
+            listOf(
+                "2.4 GHz idle" to cfg.sleep24gIdleMin,
+                "2.4 GHz deep sleep" to cfg.sleep24gDeepMin,
+                "Bluetooth idle" to cfg.sleepBleIdleMin,
+                "Bluetooth deep sleep" to cfg.sleepBleDeepMin,
+            ).forEachIndexed { idx, (label, _) ->
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                    Text(label, color = HubColors.Text, modifier = Modifier.weight(1f))
+                    var expanded by remember { mutableStateOf(false) }
+                    Box {
+                        OutlinedButton(onClick = { expanded = true }) {
+                            Text("${G1Tables.SLEEP_MINUTES[idx.coerceIn(0, 5)].let { cfg.let { label } }}", color = HubColors.Text)
+                        }
+                        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }, modifier = Modifier.background(HubColors.SurfaceRaised)) {
+                            G1Tables.SLEEP_MINUTES.forEach { m ->
+                                DropdownMenuItem(
+                                    text = { Text("$m min", color = HubColors.Text) },
+                                    onClick = {
+                                        expanded = false
+                                        vm.updateSettings { c ->
+                                            when (idx) {
+                                                0 -> c.copy(sleep24gIdleMin = m)
+                                                1 -> c.copy(sleep24gDeepMin = m)
+                                                2 -> c.copy(sleepBleIdleMin = m)
+                                                else -> c.copy(sleepBleDeepMin = m)
+                                            }
+                                        }
+                                    },
+                                )
+                            }
+                        }
+                    }
+                }
             }
-            Text(dpi.toString(), color = HubColors.Text, fontSize = 12.sp, fontWeight = FontWeight.Bold)
         }
+        Spacer(Modifier.height(12.dp))
     }
 }
 
-// -----------------------------------------------------------------------------
 // 4. More Screen — Segmented Macros & Profiles / Tools
 // -----------------------------------------------------------------------------
 @OptIn(ExperimentalLayoutApi::class)
@@ -818,7 +733,7 @@ private fun MacroEditorTab(state: HubUiState, vm: HubViewModel) {
     Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         HubCard(title = "Macro Slot ${slot + 1} (${macro.steps.size}/49 steps)") {
             Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                for (i in 0 until 8) {
+                for (i in 0 until G1Tables.MACRO_SLOTS.coerceAtMost(8)) {
                     FilterChip(selected = i == slot, onClick = { vm.selectMacroSlot(i) }, label = { Text("M${i + 1}") })
                 }
             }
@@ -841,10 +756,10 @@ private fun MacroEditorTab(state: HubUiState, vm: HubViewModel) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(modifier = Modifier.weight(1f)) {
                     OutlinedButton(onClick = { keyMenuOpen = true }, modifier = Modifier.fillMaxWidth()) {
-                        Text("Key: ${G11Tables.HID_KEYNAMES[selectedKeyCode] ?: "A"}", color = HubColors.Text)
+                        Text("Key: ${G1Tables.HID_KEYNAMES[selectedKeyCode] ?: "A"}", color = HubColors.Text)
                     }
                     DropdownMenu(expanded = keyMenuOpen, onDismissRequest = { keyMenuOpen = false }, modifier = Modifier.background(HubColors.SurfaceRaised).height(300.dp)) {
-                        G11Tables.HID_KEYCODES.forEach { (name, code) ->
+                        G1Tables.HID_KEYCODES.forEach { (name, code) ->
                             DropdownMenuItem(text = { Text(name, color = HubColors.Text) }, onClick = { selectedKeyCode = code; keyMenuOpen = false })
                         }
                     }
@@ -868,12 +783,12 @@ private fun MacroEditorTab(state: HubUiState, vm: HubViewModel) {
             macro.steps.forEachIndexed { idx, step ->
                 Surface(color = HubColors.Background, shape = RoundedCornerShape(6.dp), border = BorderStroke(1.dp, HubColors.Border)) {
                     Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text("${idx + 1}. ${if (step.pressed) "DOWN" else "UP  "} ${G11Tables.HID_KEYNAMES[step.keycode] ?: step.keycode} (${step.delayMs} ms)", color = HubColors.Text, fontFamily = FontFamily.Monospace, fontSize = 12.sp, modifier = Modifier.weight(1f))
+                        Text("${idx + 1}. ${if (step.pressed) "DOWN" else "UP  "} ${G1Tables.HID_KEYNAMES[step.keycode] ?: step.keycode} (${step.delayMs} ms)", color = HubColors.Text, fontFamily = FontFamily.Monospace, fontSize = 12.sp, modifier = Modifier.weight(1f))
                         TextButton(onClick = { vm.removeMacroStep(idx) }) { Text("Remove", color = HubColors.Danger, fontSize = 12.sp) }
                     }
                 }
             }
-            val previewHex = G11Encoding.toHex(G11Packets.buildMacroPackets(slot, macro).first().copyOfRange(0, 14))
+            val previewHex = G1Encoding.toHex(G1Packets.buildMacroPackets(slot, macro).first().copyOfRange(0, 14))
             Text("Report 0x09: $previewHex ...", color = HubColors.Muted, fontFamily = FontFamily.Monospace, fontSize = 11.sp)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(onClick = { vm.uploadCurrentMacro() }, colors = ButtonDefaults.buttonColors(containerColor = HubColors.Accent), modifier = Modifier.weight(1f)) {
@@ -958,7 +873,7 @@ private fun ProfilesTab(state: HubUiState, vm: HubViewModel, onOpenInspector: ()
         AlertDialog(
             onDismissRequest = { resetConfirm = false },
             containerColor = HubColors.Surface,
-            title = { Text("Factory Reset FuryCube G11?", color = HubColors.Text) },
+            title = { Text("Factory Reset FuryCube G1?", color = HubColors.Text) },
             text = { Text("Restores all 9 buttons, DPI stages, sensor options, and lighting to factory defaults.", color = HubColors.Muted) },
             confirmButton = {
                 Button(onClick = { resetConfirm = false; vm.factoryReset() }, colors = ButtonDefaults.buttonColors(containerColor = HubColors.Danger)) {

@@ -1,4 +1,4 @@
-package com.dimnih.furycubeg11.transport
+package com.dimnih.furycubeg1.transport
 
 import android.app.PendingIntent
 import android.content.Context
@@ -10,19 +10,21 @@ import android.hardware.usb.UsbEndpoint
 import android.hardware.usb.UsbInterface
 import android.hardware.usb.UsbManager
 import android.os.Build
-import com.dimnih.furycubeg11.protocol.G11Encoding
-import com.dimnih.furycubeg11.protocol.G11Ids
-import com.dimnih.furycubeg11.protocol.G11Packets
-import com.dimnih.furycubeg11.protocol.G11Parsers
-import com.dimnih.furycubeg11.protocol.G11Settings
-import com.dimnih.furycubeg11.protocol.MacroDef
-import com.dimnih.furycubeg11.protocol.TelemetryEvent
+import com.dimnih.furycubeg1.protocol.G1Encoding
+import com.dimnih.furycubeg1.protocol.G1Tables
+import com.dimnih.furycubeg1.protocol.G1Encoding
+import com.dimnih.furycubeg1.protocol.G1Packets
+import com.dimnih.furycubeg1.protocol.G1Parsers
+import com.dimnih.furycubeg1.protocol.G1Tables
+import com.dimnih.furycubeg1.protocol.G1Settings
+import com.dimnih.furycubeg1.protocol.MacroDef
+import com.dimnih.furycubeg1.protocol.TelemetryEvent
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
 /**
- * Direct USB-OTG HID transport for FuryCube G11 (`1d57:fa60 / fa65 / 2047`).
+ * Direct USB-OTG HID transport for FuryCube G1 (`320f:226e` wired, `320f:226f` dongle).
  *
  * Uses USB HID class control transfers (`SET_REPORT` / `GET_REPORT`, Feature type `0x03`)
  * on the vendor configuration interface (typically interface 2 on the 2.4 GHz dongle).
@@ -34,7 +36,7 @@ class UsbOtgTransport(
     override val kind: TransportKind = TransportKind.USB_OTG
 
     companion object {
-        const val ACTION_USB_PERMISSION = "com.dimnih.furycubeg11.USB_PERMISSION"
+        const val ACTION_USB_PERMISSION = "com.dimnih.furycubeg1.USB_PERMISSION"
         private const val USB_DIR_OUT_CLASS_IFACE = 0x21
         private const val USB_DIR_IN_CLASS_IFACE = 0xA1
         private const val HID_REQ_GET_REPORT = 0x01
@@ -45,9 +47,9 @@ class UsbOtgTransport(
     private fun usbManager(): UsbManager =
         context.getSystemService(Context.USB_SERVICE) as UsbManager
 
-    fun findG11Device(): UsbDevice? =
+    fun findG1Device(): UsbDevice? =
         usbManager().deviceList.values.firstOrNull { dev ->
-            dev.vendorId == G11Ids.VENDOR_ID && dev.productId in G11Ids.PRODUCT_IDS
+            dev.vendorId == G1Tables.VENDOR_ID && dev.productId in G1Tables.PRODUCT_IDS
         }
 
     fun hasPermission(device: UsbDevice): Boolean = usbManager().hasPermission(device)
@@ -66,15 +68,14 @@ class UsbOtgTransport(
         val hidIfaces = (0 until device.interfaceCount)
             .map { device.getInterface(it) }
             .filter { it.interfaceClass == UsbConstants.USB_CLASS_HID }
-        // On G11 2.4 GHz dongle: iface 0 = mouse, iface 1 = keyboard/consumer, iface 2 = vendor config
-        return hidIfaces.firstOrNull { it.interfaceProtocol == 0 && it.id >= 2 }
-            ?: hidIfaces.lastOrNull()
+        // G1 dongle: iface 0 = mouse (boot), iface 1 = vendor config (page 0xFF1C usage 0x92).
+        return hidIfaces.firstOrNull { it.id == 1 } ?: hidIfaces.lastOrNull()
     }
 
     private suspend fun <T> withConfigInterface(block: suspend (UsbDeviceConnection, UsbInterface) -> T): T =
         withContext(Dispatchers.IO) {
-            val device = findG11Device()
-                ?: error("FuryCube G11 USB device not found. Attach the 2.4 GHz dongle via USB-OTG.")
+            val device = findG1Device()
+                ?: error("FuryCube G1 USB device not found. Attach the 2.4 GHz dongle via USB-OTG.")
             val mgr = usbManager()
             if (!mgr.hasPermission(device)) {
                 requestPermission(device)
@@ -110,7 +111,7 @@ class UsbOtgTransport(
         if (transferred < 0) {
             error("USB controlTransfer SetFeature(0x%02X) failed ($transferred).".format(rid))
         }
-        onPacketLog(PacketLogEntry(System.currentTimeMillis(), "TX", "0x%02X".format(rid), G11Encoding.toHex(payload), note))
+        onPacketLog(PacketLogEntry(System.currentTimeMillis(), "TX", "0x%02X".format(rid), G1Encoding.toHex(payload), note))
     }
 
     private fun getFeature(conn: UsbDeviceConnection, iface: UsbInterface, rid: Int, length: Int, note: String): ByteArray {
@@ -129,103 +130,142 @@ class UsbOtgTransport(
             error("USB controlTransfer GetFeature(0x%02X) failed ($n).".format(rid))
         }
         val slice = buf.copyOfRange(0, n)
-        onPacketLog(PacketLogEntry(System.currentTimeMillis(), "RX", "0x%02X".format(rid), G11Encoding.toHex(slice), note))
+        onPacketLog(PacketLogEntry(System.currentTimeMillis(), "RX", "0x%02X".format(rid), G1Encoding.toHex(slice), note))
         return slice
     }
 
     override suspend fun detect(): ConnectionStatus = withContext(Dispatchers.IO) {
-        val dev = findG11Device()
+        val dev = findG1Device()
         if (dev == null) {
             ConnectionStatus(
                 connected = false,
                 kind = kind,
                 deviceLabel = "No USB-OTG mouse",
-                detail = "Plug in the 2.4 GHz dongle (1d57:fa60) via an OTG adapter",
+                detail = "Plug in the G1 or its dongle (320f:226e / 320f:226f) via an OTG adapter",
             )
         } else {
             val perm = if (hasPermission(dev)) "ready" else "permission required"
             ConnectionStatus(
                 connected = hasPermission(dev),
                 kind = kind,
-                deviceLabel = dev.productName ?: "FuryCube G11",
+                deviceLabel = dev.productName ?: "FuryCube G1",
                 detail = "%04x:%04x • USB %s (%s)".format(dev.vendorId, dev.productId, dev.deviceName, perm),
             )
         }
     }
 
-    override suspend fun readSettings(base: G11Settings): G11Settings = withConfigInterface { conn, iface ->
-        suspend fun query(rid: Int, len: Int, label: String): ByteArray {
-            repeat(6) {
-                setFeature(conn, iface, G11Packets.buildQueryPacket(rid, len, 1), "Query $label")
-                delay(140)
-                val raw = getFeature(conn, iface, rid, len, "Read $label")
-                if (raw.isNotEmpty() && (raw[0].toInt() and 0xFF) == rid) return raw
-                delay(80)
+    /**
+     * One request/response exchange: send a frame, read the 64-byte answer and
+     * check its sub-function and status. The G1 echoes the request header in
+     * its response, which is how the retries stay ordered.
+     */
+    private suspend fun xact(
+        conn: UsbDeviceConnection,
+        iface: UsbInterface,
+        frame: ByteArray,
+        note: String,
+        retries: Int = 4,
+    ): ByteArray = withContext(Dispatchers.IO) {
+        val request = G1Packets.toReport(frame)
+        repeat(retries) { attempt ->
+            runCatching { setFeature(conn, iface, request, note) }
+            delay(120)
+            val raw = getFeature(conn, iface, G1Tables.REPORT_ID, G1Tables.FRAME_SIZE, "Read $note")
+            if (raw.size >= G1Tables.FRAME_SIZE) {
+                val resp = G1Encoding.decodeFrame(raw)
+                if (resp.subFn == frame[3] && resp.status == G1Tables.STATUS_OK) return@withContext raw
             }
-            error("The mouse did not answer query 0x%02X. Move the mouse to wake it and retry.".format(rid))
+            delay(80 + attempt * 60)
         }
+        error("The mouse did not answer $note. Move the mouse to wake it and retry.")
+    }
+
+    override suspend fun readSettings(base: G1Settings): G1Settings = withConfigInterface { conn, iface ->
+        val ready = runCatching {
+            G1Parsers.parseReady(xact(conn, iface, G1Packets.buildReadyProbeFrame(), "Ready probe"))
+        }.getOrDefault(false)
+        if (!ready) return@withConfigInterface base
 
         var cfg = base
-        val (rateHz, _) = G11Parsers.parsePollingRateResponse(query(0x06, 9, "Polling Rate"))
-        cfg = cfg.copy(pollingRateHz = rateHz)
-        cfg = G11Parsers.parseDpiSensorResponse(query(0x04, 0x38, "DPI & Sensor"), cfg)
-        cfg = G11Parsers.parseLightResponse(query(0x05, 0x0F, "Lighting & Debounce"), cfg)
         runCatching {
-            setFeature(conn, iface, G11Packets.buildQueryPacket(0x08, 0x3B, 1), "Query Button Map")
-            delay(150)
-            val raw8 = getFeature(conn, iface, 0x08, 0x3B, "Read Button Map")
-            if (raw8.isNotEmpty() && (raw8[0].toInt() and 0xFF) == 0x08) {
-                cfg = G11Parsers.parseButtonMapResponse(raw8, cfg)
+            val header = G1Parsers.parseHeader(xact(conn, iface, G1Packets.buildReadHeaderFrame(), "Header"))
+            cfg = cfg.copy(activeStage = if (header.configured) cfg.activeStage else cfg.activeStage)
+        }
+        // profile region: read enough chunks to cover profile 0 (86 bytes at stride 128)
+        runCatching {
+            val region = ByteArray(G1Tables.PROFILE_SIZE)
+            var off = 0
+            while (off < region.size) {
+                val len = minOf(G1Tables.PAYLOAD_MAX, region.size - off)
+                val chunk = G1Parsers.parseRegionChunk(
+                    xact(conn, iface, G1Packets.buildReadRegionFrame(off, len), "Profile region $off"),
+                    off,
+                )
+                chunk.copyInto(region, off, 0, minOf(chunk.size, region.size - off))
+                off += G1Tables.PAYLOAD_MAX
+            }
+            if (region.any { it.toInt() != 0 }) {
+                cfg = G1Parsers.parseSettingsBlob(region.copyOfRange(0, G1Tables.SETTINGS_SIZE), 0)
             }
         }
         cfg
     }
 
-    override suspend fun writeSettings(cfg: G11Settings, includeButtons: Boolean) =
+    override suspend fun writeSettings(cfg: G1Settings, includeButtons: Boolean) =
         withConfigInterface { conn, iface ->
-            val safeButtons = cfg.buttons.toMutableList()
-            if (1 !in safeButtons) safeButtons[0] = 1
-            val packets = mutableListOf(
-                G11Packets.buildSyncPacket() to "Sync",
-                G11Packets.buildDpiSensorPacket(cfg) to "DPI & Sensor",
-                G11Packets.buildLightDebouncePacket(cfg) to "Lighting & Debounce",
-                G11Packets.buildPollingRatePacket(cfg.pollingRateHz) to "Polling Rate",
-                G11Packets.buildMoveWakePacket(cfg.moveWake) to "Keys 2+4 Hotkey",
-            )
+            xact(conn, iface, G1Packets.buildBeginFrame(), "Begin session")
+            delay(120)
+            G1Packets.buildWriteSettingsFrame(cfg.profile, G1Packets.buildSettingsBlob(cfg))
+                .forEach { frame ->
+                    xact(conn, iface, frame, "Write settings")
+                    delay(150)
+                }
             if (includeButtons) {
-                packets.add(
-                    G11Packets.buildButtonMapPacket(
-                        safeButtons,
-                        fireDelayMs = cfg.fireDelayMs,
-                        shortcuts = cfg.shortcuts,
-                        buttonMacros = cfg.buttonMacros,
-                        softFire = false, // Hardware USB OTG uses native firmware mode
-                    ) to "Button Map",
-                )
+                val blob = keysRegion(cfg)
+                G1Packets.buildWriteRegionFrames(blob, cfg.profile * G1Tables.PROFILE_STRIDE + 32)
+                    .forEach { frame ->
+                        xact(conn, iface, frame, "Write keys")
+                        delay(150)
+                    }
             }
-            for ((pkt, note) in packets) {
-                setFeature(conn, iface, pkt, note)
-                delay(300)
-            }
+            xact(conn, iface, G1Packets.buildCommitFrame(), "Commit session")
         }
 
-    override suspend fun factoryReset(): G11Settings {
-        val factory = G11Settings(softFire = false)
+    /** The key assignments live at offset 32 inside the profile region. */
+    private fun keysRegion(cfg: G1Settings): ByteArray {
+        val blob = ByteArray(36)
+        cfg.keys.take(12).forEach { (key, action) ->
+            val pos = key.coerceIn(0, 11) * 3
+            blob[pos] = (action and 0xFF).toByte()
+            blob[pos + 1] = ((action shr 8) and 0xFF).toByte()
+            blob[pos + 2] = ((action shr 16) and 0xFF).toByte()
+        }
+        return blob
+    }
+
+    override suspend fun factoryReset(): G1Settings {
+        val factory = G1Settings()
         writeSettings(factory, includeButtons = true)
         return factory
     }
 
     override suspend fun uploadMacro(slot: Int, macro: MacroDef) = withConfigInterface { conn, iface ->
-        setFeature(conn, iface, G11Packets.buildSyncPacket(), "Sync before macro")
-        delay(250)
-        G11Packets.buildMacroPackets(slot, macro).forEachIndexed { i, chunk ->
-            setFeature(conn, iface, chunk, "Macro slot ${slot + 1} chunk ${i + 1}/3")
-            delay(300)
+        xact(conn, iface, G1Packets.buildBeginFrame(), "Begin session")
+        delay(150)
+        val table = ByteArray(G1Tables.MACRO_TABLE_SIZE)
+        val pos = slot * G1Tables.MACRO_ENTRY
+        table[pos] = macro.repeatMode.toByte()
+        table[pos + 1] = macro.repeatCount.toByte()
+        table[pos + 2] = macro.steps.size.toByte()
+        G1Packets.buildWriteRegionFrames(table).forEachIndexed { i, frame ->
+            xact(conn, iface, frame, "Macro table chunk ${i + 1}")
+            delay(200)
         }
+        xact(conn, iface, G1Packets.buildCommitFrame(), "Commit session")
     }
 
     override suspend fun pollTelemetry(): List<TelemetryEvent> = withContext(Dispatchers.IO) {
-        val dev = findG11Device() ?: return@withContext emptyList()
+        val dev = findG1Device() ?: return@withContext emptyList()
         if (!hasPermission(dev)) return@withContext emptyList()
         val iface = pickConfigInterface(dev) ?: return@withContext emptyList()
         var epIn: UsbEndpoint? = null
@@ -248,10 +288,8 @@ class UsbOtgTransport(
             val n = conn.bulkTransfer(endpoint, buf, buf.size, 60)
             if (n > 0) {
                 val slice = buf.copyOfRange(0, n)
-                G11Parsers.parseTelemetryReport(slice)?.let {
-                    events.add(it)
-                    onPacketLog(PacketLogEntry(System.currentTimeMillis(), "RX", "0x03", G11Encoding.toHex(slice), "Telemetry"))
-                }
+                events.addAll(G1Parsers.parseTelemetryUsages(slice))
+                onPacketLog(PacketLogEntry(System.currentTimeMillis(), "RX", "0x04", G1Encoding.toHex(slice), "Telemetry"))
             }
         } finally {
             conn.releaseInterface(iface)

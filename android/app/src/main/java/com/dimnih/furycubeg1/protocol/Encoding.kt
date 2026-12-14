@@ -1,70 +1,80 @@
-package com.dimnih.furycubeg11.protocol
+package com.dimnih.furycubeg1.protocol
 
-import kotlin.math.abs
-import kotlin.math.roundToInt
+import G1Tables.PAYLOAD_MAX
 
-data class DpiEncoded(val regByte: Int, val rangeFlag: Int, val highBit: Int)
-
-object G11Encoding {
-    fun dpiToIndex(dpi: Int): Int {
-        val clamped = dpi.coerceIn(50, 22000)
-        return if (clamped <= 10000) {
-            (clamped / 50.0).roundToInt().coerceIn(1, 200)
-        } else {
-            ((clamped / 100.0).roundToInt() + 100).coerceIn(201, 320)
-        }
-    }
-
-    fun indexToDpi(idx: Int): Int {
-        val clamped = idx.coerceIn(1, 320)
-        return if (clamped < 201) clamped * 50 else (clamped - 100) * 100
-    }
-
-    fun encodeDpiIndex(idx: Int): DpiEncoded {
-        val clamped = idx.coerceIn(1, 320)
-        val regByte = if (clamped <= 300) {
-            G11Tables.DPI_1_TO_300[clamped - 1]
-        } else {
-            G11Tables.DPI_301_TO_320[clamped - 301]
-        }
-        val rangeFlag = if (clamped in 201..220 || clamped >= 301) 1 else 0
-        val highBit = if (clamped >= 221) 1 else 0
-        return DpiEncoded(regByte, rangeFlag, highBit)
-    }
-
-    fun decodeDpiBytes(regByte: Int, rangeFlag: Int, highBit: Int): Int {
-        if (regByte == 0 && rangeFlag == 0 && highBit == 0) return 800
-        var bestIdx = 16
-        var bestDiff = 999
-        for (idx in 1..320) {
-            val enc = encodeDpiIndex(idx)
-            if (enc.highBit == highBit && enc.rangeFlag == rangeFlag) {
-                val diff = abs(enc.regByte - regByte)
-                if (diff < bestDiff) {
-                    bestDiff = diff
-                    bestIdx = idx
-                    if (diff == 0) break
-                }
-            }
-        }
-        return indexToDpi(bestIdx)
-    }
-
-    fun checksum16Be(data: ByteArray, start: Int = 3, endExclusive: Int = data.size): Pair<Int, Int> {
+/**
+ * Frame-level codecs for the G1 configuration protocol.
+ *
+ * The mouse and its 2.4 GHz dongle accept a single 63-byte frame carried by
+ * the 64-byte report id 4 in both directions:
+ *
+ * ```
+ * byte 0      command (0x04 — memory/config access)
+ * byte 1..2   16-bit little-endian sum of bytes 3..63
+ * byte 3      sub-function (echoed by the device)
+ * byte 4      chunk length
+ * byte 5..6   16-bit little-endian offset
+ * byte 7      status (responses only)
+ * byte 8..    payload
+ * ```
+ */
+object G1Encoding {
+    /** 16-bit little-endian sum of the frame's payload section. */
+    fun checksum16(frame: ByteArray): Int {
         var total = 0
-        for (i in start until endExclusive) {
-            total = (total + (data[i].toInt() and 0xFF)) and 0xFFFF
-        }
-        return ((total ushr 8) and 0xFF) to (total and 0xFF)
+        for (i in 3 until frame.size) total += frame[i].toInt() and 0xFF
+        return total and 0xFFFF
     }
 
-    fun toHex(bytes: ByteArray): String =
-        bytes.joinToString(" ") { "%02x".format(it.toInt() and 0xFF) }
+    /** Build one 63-byte request frame. */
+    fun encodeFrame(
+        subFn: Byte,
+        size: Int = 0,
+        offset: Int = 0,
+        payload: ByteArray = ByteArray(0),
+    ): ByteArray {
+        require(size in 0..0xFF) { "size out of range: $size" }
+        require(offset in 0..0xFFFF) { "offset out of range: $offset" }
+        require(payload.size <= PAYLOAD_MAX) { "payload too long: ${payload.size}" }
 
-    fun snapDpi(dpi: Int): Int {
-        val clamped = dpi.coerceIn(50, 22000)
-        val step = if (clamped <= 10000) 50 else 100
-        return ((clamped.toDouble() / step).roundToInt() * step).coerceIn(50, 22000)
+        val frame = ByteArray(PAYLOAD_MAX + 8)
+        frame[0] = G1Tables.CMD_MEMORY.toByte()
+        frame[3] = subFn
+        frame[4] = size.toByte()
+        frame[5] = (offset and 0xFF).toByte()
+        frame[6] = ((offset shr 8) and 0xFF).toByte()
+        payload.copyInto(frame, 8)
+        val total = checksum16(frame)
+        frame[1] = (total and 0xFF).toByte()
+        frame[2] = ((total shr 8) and 0xFF).toByte()
+        return frame
     }
+
+    /** Parse one device report (report id included) into its fields. */
+    fun decodeFrame(report: ByteArray): Frame {
+        require(report.size >= G1Tables.FRAME_SIZE) { "report too short: ${report.size}" }
+        val frame = report.copyOfRange(1, G1Tables.FRAME_SIZE)
+        return Frame(
+            cmd = frame[0],
+            checksum = (frame[1].toInt() and 0xFF) or ((frame[2].toInt() and 0xFF) shl 8),
+            subFn = frame[3],
+            size = frame[4].toInt() and 0xFF,
+            offset = (frame[5].toInt() and 0xFF) or ((frame[6].toInt() and 0xFF) shl 8),
+            status = frame[7],
+            payload = frame.copyOfRange(8, frame.size),
+        )
+    }
+
+    /** Snap a free DPI value onto the sensor's 50 DPI grid. */
+    fun snapDpi(dpi: Int): Int = (dpi / 50 * 50).coerceIn(50, 26000)
+
+    data class Frame(
+        val cmd: Byte,
+        val checksum: Int,
+        val subFn: Byte,
+        val size: Int,
+        val offset: Int,
+        val status: Byte,
+        val payload: ByteArray,
+    )
 }
-

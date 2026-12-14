@@ -39,7 +39,7 @@ from .protocol import (
     parse_status_response,
     parse_telemetry_report,
 )
-from .protocol.tables import HEADER_MAGIC, STATUS_OK
+from .protocol.tables import HEADER_MAGIC, MACRO_ENTRY, MACRO_TABLE_SIZE, STATUS_OK
 
 DEFAULT_CONFIG_DIR = Path.home() / ".config" / "furycube-g1"
 
@@ -209,6 +209,15 @@ class G1Controller:
         frames = build_read_macro_table_frames(self.link.chunk, count)
         reports = [self._exchange(f, SUBFN.READ_MACROS) for f in frames]
         return parse_macro_table(reports, count)
+
+    def upload_macro_to_device(self, slot: int, macro: MacroDef) -> None:
+        """Write the macro slot table with one slot filled (sub-function 9)."""
+        table = bytearray(MACRO_TABLE_SIZE)
+        pos = slot * MACRO_ENTRY
+        table[pos] = macro.repeat_mode
+        table[pos + 1] = max(1, min(255, macro.repeat_count))
+        table[pos + 2] = max(0, min(255, len(macro.steps)))
+        self.write_macros(bytes(table))
 
     def write_macros(self, blob: bytes) -> None:
         self.begin_session()

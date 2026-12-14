@@ -1,4 +1,4 @@
-package com.dimnih.furycubeg11
+package com.dimnih.furycubeg1
 
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -14,7 +14,7 @@ class HubUiTest {
 
     @Test
     fun canNavigateAllResponsiveTabsAndSubPages() {
-        rule.onNodeWithText("FURYCUBE G11").assertIsDisplayed()
+        rule.onNodeWithText("FURYCUBE G1").assertIsDisplayed()
         rule.onNodeWithText("Connect Your Mouse").assertIsDisplayed()
 
         rule.onNodeWithText("Buttons").performClick()

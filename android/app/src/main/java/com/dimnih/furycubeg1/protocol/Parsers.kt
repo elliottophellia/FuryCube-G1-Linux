@@ -1,162 +1,144 @@
-package com.dimnih.furycubeg11.protocol
+package com.dimnih.furycubeg1.protocol
 
-object G11Parsers {
-    private val BYTES_TO_BUTTON_ID: Map<Triple<Int, Int, Int>, Int> = G11Tables.BUTTON_ACTIONS_LIST
-        .filter { it.id != 16 && it.id != 17 }
-        .associate { Triple(it.b0, it.b1, it.b2) to it.id }
+import G1Encoding.decodeFrame
+import G1Tables.HEADER_MAGIC
+import G1Tables.HEADER_SIZE
+import G1Tables.PAYLOAD_MAX
+import G1Tables.PROFILE_STRIDE
+import G1Tables.STATUS_ERR
+import G1Tables.STATUS_ERR_IMAGE
+import G1Tables.STATUS_OK
 
-    fun parsePollingRateResponse(buf: ByteArray): Pair<Int, Int> {
-        require(buf.size >= 4) { "Polling rate response too short: ${buf.size} bytes" }
-        val code = buf[2].toInt() and 0xFF
-        val codeToHz = mapOf(0x08 to 125, 0x04 to 250, 0x02 to 500, 0x01 to 1000)
-        codeToHz[code]?.let { return it to 0 }
-        val b3 = buf[3].toInt() and 0xFF
-        val idx = b3 and 0x0F
-        val hs = (b3 ushr 4) and 0x0F
-        return (G11Tables.POLLING_RATES_HZ[idx] ?: 1000) to hs
+/**
+ * Response parsers for the G1 protocol.
+ *
+ * Every parser takes the raw 64-byte report (report id included) and returns
+ * a typed value, or throws [ProtocolError] when the device reports an error
+ * status or the frame does not match the request.
+ */
+class ProtocolError(message: String) : Exception(message)
+
+object G1Parsers {
+    /** Parse the config header (sub-function 3 response). */
+    fun parseHeader(report: ByteArray): Header {
+        val frame = checkStatus(report)
+        val p = frame.payload
+        val magic = (p[0].toInt() and 0xFF) or ((p[1].toInt() and 0xFF) shl 8)
+        if (magic != HEADER_MAGIC) throw ProtocolError("bad header magic: 0x${magic.toString(16)}")
+        val sensor = readWord(p, G1Tables.SENSOR_OFFSET)
+        val maxDpi = readWord(p, G1Tables.MAX_DPI_OFFSET)
+        return Header(
+            macroCount = p[5].toInt() and 0xFF,
+            configured = (p[7].toInt() and 0xFF) == HEADER_SIZE,
+            sensor = sensor,
+            sensorName = G1Tables.SENSOR_MODELS[sensor] ?: "unknown",
+            maxDpi = maxDpi,
+        )
     }
 
-    fun parseDpiSensorResponse(buf: ByteArray, cfg: G11Settings): G11Settings {
-        require(buf.size >= 48) { "DPI/sensor response too short: ${buf.size} bytes" }
-        fun u(i: Int) = buf[i + 2].toInt() and 0xFF
+    /** Parse one 55-byte region chunk (sub-function 5 response). */
+    fun parseRegionChunk(report: ByteArray, expectedOffset: Int): ByteArray {
+        val frame = checkStatus(report)
+        if (frame.offset != expectedOffset)
+            throw ProtocolError("offset mismatch: ${frame.offset} != $expectedOffset")
+        return frame.payload.copyOf(frame.size.coerceAtMost(PAYLOAD_MAX))
+    }
 
-        val lodMm = if (((u(0) ushr 4) and 0x0F) == 0) 1 else 2
-        val ripple = (u(0) and 0x0F) != 0
-        val angleSnap = ((u(1) ushr 4) and 0x0F) != 0
-        val motionSync = (u(1) and 0x0F) != 0
-        val enableMask = u(2)
-        val highMask = u(3)
-
-        val enabled = cfg.dpiEnabled.toMutableList()
-        val stages = cfg.dpiStages.toMutableList()
-        val colors = cfg.dpiColors.toMutableList()
-
-        for (i in 0 until 8) {
-            enabled[i] = (enableMask and (1 shl i)) != 0
-            val regByte = u(5 + i)
-            val rangeFlag = u(13 + i)
-            val highBit = if ((highMask and (1 shl i)) != 0) 1 else 0
-            if (regByte != 0 || rangeFlag != 0 || highBit != 0) {
-                stages[i] = G11Encoding.decodeDpiBytes(regByte, rangeFlag, highBit)
-            }
-            val cOff = 22 + i * 3
-            if (cOff + 4 < buf.size) {
-                colors[i] = RgbColor(u(cOff), u(cOff + 1), u(cOff + 2))
-            }
+    /** Parse a settings blob (21 bytes taken from a profile region). */
+    fun parseSettingsBlob(blob: ByteArray, profile: Int): G1Settings {
+        require(blob.size >= 21) { "settings blob too short: ${blob.size}" }
+        val rawPolling = blob[3].toInt() and 0xFF
+        val polling = G1Tables.POLLING_FROM_RAW[rawPolling] ?: 1000
+        val debounce = G1Tables.DEBOUNCE_MS.getOrNull(blob[4].toInt() and 0xFF) ?: 6
+        val lod = G1Tables.LOD_MM.getOrNull(blob[5].toInt() and 0xFF) ?: 1
+        val flags = blob[6].toInt() and 0xFF
+        val stages = (0 until 5).map { i ->
+            val raw = readWord(blob, 8 + i * 2)
+            DpiStage(x = raw * 50 + 100, y = raw * 50 + 100)
         }
-        return cfg.copy(
-            lodMm = lodMm,
-            rippleControl = ripple,
-            angleSnap = angleSnap,
-            motionSync = motionSync,
-            dpiEnabled = enabled,
+        val active = (blob[18].toInt() and 0xFF).coerceIn(0, 4)
+        val sleep24g = G1Tables.SLEEP_MINUTES.getOrNull(blob[19].toInt() and 0xFF) ?: 10
+        val sleepBle = G1Tables.SLEEP_MINUTES.getOrNull(blob[20].toInt() and 0xFF) ?: 10
+        return G1Settings(
+            profile = profile,
             dpiStages = stages,
-            dpiColors = colors,
-            activeDpiStage = u(21).coerceIn(1, 8),
-        )
-    }
-
-    fun parseLightResponse(buf: ByteArray, cfg: G11Settings): G11Settings {
-        require(buf.size >= 10) { "Lighting response too short: ${buf.size} bytes" }
-        fun u(i: Int) = buf[i + 2].toInt() and 0xFF
-
-        val mode = ((u(0) ushr 4) and 0x0F).coerceAtMost(11)
-        val speed = (9 - (u(1) and 0x0F)).coerceIn(4, 8)
-        val brightness = (u(2) and 0x0F).coerceIn(1, 8)
-        val deepSleep = (((u(2) ushr 4) and 0x0F) or (u(1) and 0xF0)).coerceIn(1, 60)
-        val color = RgbColor(u(3), u(4), u(5))
-        val sleepHalf = u(6).coerceIn(1, 60)
-        val debounce = (u(7) * 2).coerceIn(4, 50)
-
-        return cfg.copy(
-            lightMode = mode,
-            lightSpeed = speed,
-            lightBrightness = brightness,
-            sleepTimerMin = deepSleep,
-            lightColor = color,
-            sleepTimeHalfMin = sleepHalf,
+            activeStage = active,
+            pollingRateHz = polling,
             debounceMs = debounce,
+            lodMm = lod,
+            rippleControl = flags and 1 != 0,
+            linearCalibration = flags and 2 != 0,
+            xyIndependent = flags and 4 != 0,
+            sleep24gDeepMin = sleep24g,
+            sleepBleDeepMin = sleepBle,
         )
     }
 
-    fun parseButtonMapResponse(buf: ByteArray, cfg: G11Settings): G11Settings {
-        require(buf.size >= 58 && (buf[0].toInt() and 0xFF) == 0x08) {
-            "Invalid report 0x08 response"
+    /** Parse the macro slot table (sub-function 7 response). */
+    fun parseMacroTable(report: ByteArray): List<MacroSlot> {
+        val frame = checkStatus(report)
+        val p = frame.payload
+        val slots = mutableListOf<MacroSlot>()
+        var pos = 0
+        while (pos + G1Tables.MACRO_ENTRY <= p.size) {
+            val mode = p[pos].toInt() and 0xFF
+            val count = p[pos + 1].toInt() and 0xFF
+            val steps = p[pos + 2].toInt() and 0xFF
+            slots.add(MacroSlot(mode, count, steps))
+            pos += G1Tables.MACRO_ENTRY
         }
-        val (hi, lo) = G11Encoding.checksum16Be(buf, start = 2, endExclusive = 56)
-        val rHi = buf[56].toInt() and 0xFF
-        val rLo = buf[57].toInt() and 0xFF
-        require(rHi == hi && rLo == lo) {
-            "Report 0x08 checksum mismatch: ($rHi, $rLo) != ($hi, $lo)"
-        }
-
-        val buttons = mutableListOf<Int>()
-        val shortcuts = cfg.shortcuts.toMutableMap()
-        val macros = cfg.buttonMacros.toMutableMap()
-        var fireDelay = cfg.fireDelayMs
-        var softFire = cfg.softFire
-
-        for (i in 0 until 18) {
-            val base = 2 + i * 3
-            val b0 = buf[base].toInt() and 0xFF
-            val b1 = buf[base + 1].toInt() and 0xFF
-            val b2 = buf[base + 2].toInt() and 0xFF
-            when {
-                b0 == 0x08 && b1 == 0x00 -> {
-                    buttons.add(10)
-                    if (b2 > 0) fireDelay = (b2 * 10).coerceIn(10, 250)
-                }
-                Triple(b0, b1, b2) in BYTES_TO_BUTTON_ID -> {
-                    buttons.add(BYTES_TO_BUTTON_ID[Triple(b0, b1, b2)]!!)
-                }
-                b0 == 0x11 && b1 == 0x00 && b2 == G11Ids.SOFT_FIRE_KEY -> {
-                    buttons.add(10)
-                    softFire = true
-                }
-                b0 == 0x11 -> {
-                    buttons.add(16)
-                    shortcuts[i] = (b1 and 0x0F) to b2
-                }
-                b0 == 0x12 -> {
-                    buttons.add(17)
-                    macros[i] = b2
-                }
-                else -> buttons.add(0)
-            }
-        }
-        return cfg.copy(
-            buttons = buttons,
-            fireDelayMs = fireDelay,
-            softFire = softFire,
-            shortcuts = shortcuts,
-            buttonMacros = macros,
-        )
+        return slots
     }
 
-    fun parseTelemetryReport(buf: ByteArray): TelemetryEvent? {
-        val payload = when {
-            buf.size >= 5 && (buf[0].toInt() and 0xFF) == 0x03 -> buf.copyOfRange(1, 5)
-            buf.size == 4 && (buf[0].toInt() and 0xFF) == 0x77 -> buf
-            else -> return null
-        }
-        if ((payload[0].toInt() and 0xFF) != 0x77) return null
-        val evType = payload[1].toInt() and 0xFF
-        val lo = payload[2].toInt() and 0xFF
-        val hi = payload[3].toInt() and 0xFF
+    /** Parse the readiness probe (sub-function 0xAA response). */
+    fun parseReady(report: ByteArray): Boolean {
+        val frame = decodeFrame(report)
+        return frame.status == STATUS_OK && (frame.size and 0xFF) != 0
+    }
 
-        return when {
-            evType == 0x10 && lo in 1..8 -> TelemetryEvent(activeDpiStage = lo)
-            evType == 0x20 && (lo and 0x0F) in 1..4 ->
-                TelemetryEvent(pollingRateHz = G11Tables.POLLING_RATES_HZ[(lo and 0x0F) - 1] ?: 1000)
-            evType == 0x70 -> TelemetryEvent(lightMode = ((lo ushr 4) and 0x0F).coerceAtMost(11))
-            (evType and 0x40) != 0 -> when {
-                lo == 3 -> TelemetryEvent(charging = true)
-                lo == 2 -> TelemetryEvent(charging = false, batteryPercent = 100)
-                hi in 1..100 -> TelemetryEvent(charging = false, batteryPercent = hi)
-                else -> null
-            }
-            else -> null
+    /** Parse the firmware version (sub-function 0x12 response). */
+    fun parseFirmwareVersion(report: ByteArray): String {
+        val frame = checkStatus(report)
+        val p = frame.payload
+        return "${p[1]}.${p[2]}.${p[3]}"
+    }
+
+    /** Extract usage ids from a raw input report (telemetry). */
+    fun parseTelemetryUsages(report: ByteArray): List<TelemetryEvent> {
+        if (report.isEmpty() || (report[0].toInt() and 0xFF) != G1Tables.REPORT_ID)
+            return emptyList()
+        val events = mutableListOf<TelemetryEvent>()
+        var i = 1
+        while (i + 2 < report.size) {
+            val usage = readWord(report, i)
+            TelemetryEvent.fromUsage(usage)?.let { events.add(it) }
+            i += 2
+        }
+        return events
+    }
+
+    /** Validate the device status byte and return the decoded frame. */
+    private fun checkStatus(report: ByteArray): G1Encoding.Frame {
+        val frame = decodeFrame(report)
+        when (frame.status) {
+            STATUS_OK -> return frame
+            STATUS_ERR_IMAGE ->
+                throw ProtocolError("device rejected the frame (image error 0xFE)")
+            STATUS_ERR -> throw ProtocolError("device rejected the frame (0xFF)")
+            else -> throw ProtocolError("unexpected device status: 0x${frame.status.toInt() and 0xFF}")
         }
     }
+
+    private fun readWord(blob: ByteArray, off: Int): Int =
+        (blob[off].toInt() and 0xFF) or ((blob[off + 1].toInt() and 0xFF) shl 8)
 }
 
+data class Header(
+    val macroCount: Int,
+    val configured: Boolean,
+    val sensor: Int,
+    val sensorName: String,
+    val maxDpi: Int,
+)
+
+data class MacroSlot(val mode: Int, val repeatCount: Int, val steps: Int)

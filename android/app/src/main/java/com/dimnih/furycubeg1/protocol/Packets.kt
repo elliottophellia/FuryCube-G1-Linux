@@ -1,198 +1,129 @@
-package com.dimnih.furycubeg11.protocol
+package com.dimnih.furycubeg1.protocol
 
-import kotlin.math.roundToInt
+import G1Tables.CMD_MEMORY
+import G1Tables.PAYLOAD_MAX
+import G1Tables.SETTINGS_SIZE
+import G1Tables.SubFn
 
-object G11Packets {
-    fun buildSyncPacket(): ByteArray = byteArrayOf(
-        0x0C, 0x0A, 0x01, 0xFE.toByte(), 0x01, 0xFE.toByte(), 0x00, 0x00, 0x00, 0x00,
-    )
+/**
+ * Frame builders: one function per device sub-function.
+ *
+ * Every builder returns the 63-byte frame ready to be prefixed with the
+ * report id (0x04) and written to the output endpoint.
+ */
+object G1Packets {
+    /** Frame of an open session (sub-function 1). */
+    fun buildBeginFrame(): ByteArray = G1Encoding.encodeFrame(SubFn.BEGIN)
 
-    fun buildQueryPacket(reportId: Int, length: Int, sub: Int = 1): ByteArray = byteArrayOf(
-        0xA0.toByte(),
-        (reportId and 0xFF).toByte(),
-        (length and 0xFF).toByte(),
-        (sub and 0xFF).toByte(),
-        0x00, 0x00, 0x00, 0x00,
-    )
+    /** Frame that closes a session (sub-function 2). */
+    fun buildCommitFrame(): ByteArray = G1Encoding.encodeFrame(SubFn.COMMIT)
 
-    fun buildDpiSensorPacket(cfg: G11Settings): ByteArray {
-        val buf = ByteArray(56)
-        buf[0] = 0x04
-        buf[1] = 0x38
-        buf[2] = 0x01
-        val lodNibble = if (cfg.lodMm <= 1) 0 else 1
-        buf[3] = ((lodNibble shl 4) or (if (cfg.rippleControl) 1 else 0)).toByte()
-        buf[4] = (((if (cfg.angleSnap) 1 else 0) shl 4) or (if (cfg.motionSync) 1 else 0)).toByte()
+    /** Frame asking for the config header (sub-function 3). */
+    fun buildReadHeaderFrame(): ByteArray = G1Encoding.encodeFrame(SubFn.READ_HEADER, size = 34)
 
-        var enableMask = 0
-        var highMask = 0
-        for (i in 0 until 8) {
-            if (cfg.dpiEnabled[i]) enableMask = enableMask or (1 shl i)
-            val idx = G11Encoding.dpiToIndex(cfg.dpiStages[i])
-            val enc = G11Encoding.encodeDpiIndex(idx)
-            if (enc.highBit != 0) highMask = highMask or (1 shl i)
-            buf[8 + i] = enc.regByte.toByte()
-            buf[16 + i] = enc.rangeFlag.toByte()
-        }
-        if (enableMask == 0) enableMask = 0x01
-        buf[5] = enableMask.toByte()
-        buf[6] = highMask.toByte()
-        buf[7] = highMask.toByte()
-        buf[24] = cfg.activeDpiStage.coerceIn(1, 8).toByte()
+    /** Frame writing the config header (sub-function 4). */
+    fun buildWriteHeaderFrame(offset: Int, data: ByteArray): ByteArray =
+        G1Encoding.encodeFrame(SubFn.WRITE_HEADER, size = data.size, offset = offset, payload = data)
 
-        for (i in 0 until 8) {
-            val c = cfg.dpiColors[i]
-            buf[25 + i * 3] = (c.r and 0xFF).toByte()
-            buf[26 + i * 3] = (c.g and 0xFF).toByte()
-            buf[27 + i * 3] = (c.b and 0xFF).toByte()
-        }
+    /**
+     * Frame asking for a 55-byte region read (sub-function 5).
+     *
+     * Offsets are multiples of 128 within profile space: profile * 128.
+     */
+    fun buildReadRegionFrame(offset: Int, size: Int): ByteArray =
+        G1Encoding.encodeFrame(SubFn.READ_REGION, size = size, offset = offset)
 
-        buf[49] = 0x01
-        val (hi, lo) = G11Encoding.checksum16Be(buf, start = 3, endExclusive = 50)
-        buf[50] = hi.toByte()
-        buf[51] = lo.toByte()
-        return buf
+    /** Settings live at profile * 64 and are written 21 bytes at a time. */
+    fun buildWriteSettingsFrame(profile: Int, blob: ByteArray): List<ByteArray> {
+        require(blob.size == SETTINGS_SIZE) { "settings blob must be 21 bytes" }
+        return listOf(
+            G1Encoding.encodeFrame(
+                SubFn.WRITE_SETTINGS,
+                size = SETTINGS_SIZE,
+                offset = profile * G1Tables.SETTINGS_STRIDE,
+                payload = blob,
+            )
+        )
     }
 
-    fun buildLightDebouncePacket(cfg: G11Settings): ByteArray {
-        val buf = ByteArray(15)
-        buf[0] = 0x05
-        buf[1] = 0x0F
-        buf[2] = 0x01
+    /** Frame reading the macro slot table (sub-function 7). */
+    fun buildReadMacroTableFrame(): ByteArray =
+        G1Encoding.encodeFrame(SubFn.READ_MACROS, size = G1Tables.MACRO_TABLE_SIZE, offset = 0)
 
-        val mode = cfg.lightMode.coerceIn(0, 11)
-        val deepSleep = cfg.sleepTimerMin.coerceIn(1, 60)
-        val speedNibble = (9 - cfg.lightSpeed.coerceIn(4, 8)) and 0x0F
-        val brightNibble = cfg.lightBrightness.coerceIn(1, 8) and 0x0F
-
-        buf[3] = ((mode and 0x0F) shl 4).toByte()
-        buf[4] = ((deepSleep and 0xF0) or speedNibble).toByte()
-        buf[5] = if (mode == 1 || mode == 9) {
-            (((deepSleep and 0x0F) shl 4) or brightNibble).toByte()
-        } else {
-            (((deepSleep and 0x0F) shl 4) or 0x08).toByte()
-        }
-
-        buf[6] = (cfg.lightColor.r and 0xFF).toByte()
-        buf[7] = (cfg.lightColor.g and 0xFF).toByte()
-        buf[8] = (cfg.lightColor.b and 0xFF).toByte()
-        buf[9] = cfg.sleepTimeHalfMin.coerceIn(1, 60).toByte()
-        buf[10] = (cfg.debounceMs / 2).coerceIn(2, 25).toByte()
-
-        val (hi, lo) = G11Encoding.checksum16Be(buf, start = 3, endExclusive = 11)
-        buf[11] = hi.toByte()
-        buf[12] = lo.toByte()
-        return buf
-    }
-
-    fun buildPollingRatePacket(rateHz: Int): ByteArray {
-        val (code, inv) = G11Tables.POLLING_RATE_CODES[rateHz]
-            ?: throw IllegalArgumentException("Unsupported polling rate: $rateHz")
-        return byteArrayOf(0x06, 0x09, 0x01, code.toByte(), inv.toByte(), 0, 0, 0, 0)
-    }
-
-    fun buildMoveWakePacket(enabled: Boolean): ByteArray {
-        val v = if (enabled) 1 else 0
-        return byteArrayOf(0x07, 0x08, 0x00, 0xFF.toByte(), v.toByte(), (v.inv() and 0xFF).toByte(), 0, 0)
-    }
-
-    fun buildButtonMapPacket(
-        buttonIds: List<Int>,
-        fireDelayMs: Int = 20,
-        shortcuts: Map<Int, Pair<Int, Int>> = emptyMap(),
-        buttonMacros: Map<Int, Int> = emptyMap(),
-        softFire: Boolean = false,
-    ): ByteArray {
-        val buf = ByteArray(59)
-        buf[0] = 0x08
-        buf[1] = 0x3B
-        buf[2] = 0x01
-        val fireTicks = (fireDelayMs / 10.0).roundToInt().coerceIn(1, 25)
-
-        for (i in 0 until 18) {
-            val bid = if (i < buttonIds.size) buttonIds[i] else 0
-            val act = G11Tables.BUTTON_ACTIONS[bid] ?: G11Tables.BUTTON_ACTIONS[0]!!
-            var b0 = act.b0
-            var b1 = act.b1
-            var b2 = act.b2
-
-            if (bid == 10 && softFire) {
-                b0 = 0x11
-                b1 = 0x00
-                b2 = G11Ids.SOFT_FIRE_KEY
-            } else if (bid == 10) {
-                b1 = 0x00
-                b2 = fireTicks
-            } else if (bid == 16 && i in shortcuts) {
-                val (modMask, hidKey) = shortcuts[i]!!
-                b0 = 0x11
-                b1 = modMask and 0x0F
-                b2 = hidKey and 0xFF
-            } else if (bid == 17) {
-                b0 = 0x12
-                b1 = 0x00
-                b2 = (buttonMacros[i] ?: 0) and 0xFF
-            }
-
-            buf[3 + i * 3] = b0.toByte()
-            buf[4 + i * 3] = b1.toByte()
-            buf[5 + i * 3] = b2.toByte()
-        }
-
-        val (hi, lo) = G11Encoding.checksum16Be(buf, start = 3, endExclusive = 57)
-        buf[57] = hi.toByte()
-        buf[58] = lo.toByte()
-        return buf
-    }
-
-    fun buildMacroPackets(macroSlot: Int, macro: MacroDef): List<ByteArray> {
-        val raw = ByteArray(0x83)
-        raw[0] = 0x09
-        raw[1] = 0x83.toByte()
-        raw[2] = (macroSlot and 0xFF).toByte()
-        raw[3] = (macro.repeatMode and 0xFF).toByte()
-        raw[7] = macro.repeatCount.coerceIn(1, 255).toByte()
-
+    /**
+     * Frames writing a config region (sub-function 9).
+     *
+     * The protocol packs 55 payload bytes per frame; larger regions are
+     * split into consecutive frames with running offsets.
+     */
+    fun buildWriteRegionFrames(
+        data: ByteArray,
+        offset: Int = 0,
+        chunkSize: Int = PAYLOAD_MAX,
+    ): List<ByteArray> {
+        require(chunkSize in 1..PAYLOAD_MAX) { "bad chunk size: $chunkSize" }
+        val frames = mutableListOf<ByteArray>()
         var pos = 0
-        var eventCount = 0
-        for (step in macro.steps) {
-            val delay = step.delayMs.coerceIn(1, 6000)
-            if (delay < 128) {
-                if (pos + 2 > 98) break
-                val dByte = delay or (if (step.pressed) 0x00 else 0x80)
-                raw[29 + pos] = dByte.toByte()
-                raw[30 + pos] = (step.keycode and 0xFF).toByte()
-                pos += 2
-                eventCount += 1
-            } else {
-                if (pos + 4 > 98) break
-                val rem = (delay % 100).let { if (it == 0) 1 else it }
-                val dByte = rem or (if (step.pressed) 0x00 else 0x80)
-                raw[29 + pos] = dByte.toByte()
-                raw[30 + pos] = (step.keycode and 0xFF).toByte()
-                raw[31 + pos] = ((delay / 100) and 0xFF).toByte()
-                raw[32 + pos] = 0x03
-                pos += 4
-                eventCount += 2
-            }
+        while (pos < data.size) {
+            val end = minOf(pos + chunkSize, data.size)
+            val payload = data.copyOfRange(pos, end)
+            frames.add(
+                G1Encoding.encodeFrame(
+                    SubFn.WRITE_REGION,
+                    size = payload.size,
+                    offset = offset + pos,
+                    payload = payload,
+                )
+            )
+            pos += chunkSize
         }
-        raw[28] = (eventCount and 0xFF).toByte()
-        val (hi, lo) = G11Encoding.checksum16Be(raw, start = 3, endExclusive = 0x81)
-        raw[0x81] = hi.toByte()
-        raw[0x82] = lo.toByte()
+        return frames
+    }
 
-        val payload = raw.copyOfRange(3, raw.size) // 128 bytes
-        return (0 until 3).map { chunkIdx ->
-            val pkt = ByteArray(64)
-            pkt[0] = 0x09
-            pkt[1] = if (chunkIdx == 2) 0x0C else 0x40
-            pkt[2] = (macroSlot and 0xFF).toByte()
-            pkt[3] = chunkIdx.toByte()
-            val start = chunkIdx * 60
-            val end = minOf(payload.size, start + 60)
-            payload.copyInto(pkt, destinationOffset = 4, startIndex = start, endIndex = end)
-            pkt
+    /** Frame requesting one macro slot detail (sub-function 0x1B). */
+    fun buildReadMacroDetailFrame(slot: Int): ByteArray =
+        G1Encoding.encodeFrame(SubFn.READ_MACRO_DETAIL, size = 4, offset = slot * 3)
+
+    /** Frame probing whether the device is ready (sub-function 0xAA). */
+    fun buildReadyProbeFrame(): ByteArray = G1Encoding.encodeFrame(SubFn.READY)
+
+    /** Frame asking for the firmware version (sub-function 0x12). */
+    fun buildReadFirmwareFrame(): ByteArray =
+        G1Encoding.encodeFrame(0x12, size = 4, offset = 0)
+
+    /** Report bytes actually sent to the device: report id + frame. */
+    fun toReport(frame: ByteArray): ByteArray = ByteArray(G1Tables.FRAME_SIZE).apply {
+        this[0] = G1Tables.REPORT_ID.toByte()
+        frame.copyInto(this, 1)
+    }
+
+    /** Build a settings blob from a settings model (sub-function 6 payload). */
+    fun buildSettingsBlob(cfg: G1Settings): ByteArray {
+        val blob = ByteArray(SETTINGS_SIZE)
+        blob[0] = (cfg.pollingRateHz / 125).toByte()
+        blob[1] = (cfg.pollingRateHz / 125).toByte()
+        blob[3] = (4 - G1Tables.POLLING_RATES.indexOf(cfg.pollingRateHz)).toByte()
+        blob[4] = G1Tables.DEBOUNCE_MS.indexOf(cfg.debounceMs).toByte()
+        blob[5] = G1Tables.LOD_MM.indexOf(cfg.lodMm).toByte()
+        var flags = 0
+        if (cfg.rippleControl) flags += 1
+        if (cfg.linearCalibration) flags += 2
+        if (cfg.xyIndependent) flags += 4
+        blob[6] = flags.toByte()
+        val stages = cfg.dpiStages.take(5)
+        stages.forEachIndexed { i, stage ->
+            // 16-bit LE, value = (dpi - 100) / 50
+            val raw = ((stage.x - 100) / 50).coerceIn(0, 0xFFFF)
+            writeWord(blob, 8 + i * 2, raw)
         }
+        blob[18] = cfg.activeStage.toByte()
+        blob[19] = G1Tables.SLEEP_MINUTES.indexOf(cfg.sleep24gDeepMin).toByte()
+        blob[20] = G1Tables.SLEEP_MINUTES.indexOf(cfg.sleepBleDeepMin).toByte()
+        return blob
+    }
+
+    private fun writeWord(blob: ByteArray, off: Int, value: Int) {
+        blob[off] = (value and 0xFF).toByte()
+        blob[off + 1] = ((value shr 8) and 0xFF).toByte()
     }
 }
-

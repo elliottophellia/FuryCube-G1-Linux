@@ -1,8 +1,8 @@
-package com.dimnih.furycubeg11.transport
+package com.dimnih.furycubeg1.transport
 
-import com.dimnih.furycubeg11.protocol.G11Settings
-import com.dimnih.furycubeg11.protocol.MacroDef
-import com.dimnih.furycubeg11.protocol.TelemetryEvent
+import com.dimnih.furycubeg1.protocol.G1Settings
+import com.dimnih.furycubeg1.protocol.MacroDef
+import com.dimnih.furycubeg1.protocol.TelemetryEvent
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -36,7 +36,7 @@ class LanBridgeTransport(
     override val kind: TransportKind = TransportKind.LAN_BRIDGE
 
     companion object {
-        private const val DISCOVERY_MAGIC = "FURYCUBE_G11_DISCOVER_V1"
+        private const val DISCOVERY_MAGIC = "FURYCUBE_G1_DISCOVER_V1"
         private const val DISCOVERY_PORT = 8766
     }
 
@@ -156,23 +156,23 @@ class LanBridgeTransport(
         return ConnectionStatus(
             connected = connected,
             kind = kind,
-            deviceLabel = if (connected && dev != null) dev.optString("name", "FuryCube G11") else "Bridge online (no mouse)",
+            deviceLabel = if (connected && dev != null) dev.optString("name", "FuryCube G1") else "Bridge online (no mouse)",
             detail = if (connected && dev != null) {
                 "${dev.optString("vendor_id")}:${dev.optString("product_id")} via $host:$port (${dev.optString("path")})"
             } else {
-                "Connected to $host:$port — plug G11 dongle into Linux host"
+                "Connected to $host:$port — plug G1 dongle into Linux host"
             },
             batteryPercent = if (health.isNull("battery_percent")) null else health.optInt("battery_percent"),
             charging = health.optBoolean("charging", false),
         )
     }
 
-    override suspend fun readSettings(base: G11Settings): G11Settings {
+    override suspend fun readSettings(base: G1Settings): G1Settings {
         val res = request("POST", "/api/v1/sync", JSONObject())
-        return G11Settings.fromJson(res.getJSONObject("settings"))
+        return G1Settings.fromJson(res.getJSONObject("settings"))
     }
 
-    override suspend fun writeSettings(cfg: G11Settings, includeButtons: Boolean) {
+    override suspend fun writeSettings(cfg: G1Settings, includeButtons: Boolean) {
         val body = JSONObject().apply {
             put("settings", cfg.toJson())
             put("include_buttons", includeButtons)
@@ -180,9 +180,9 @@ class LanBridgeTransport(
         request("POST", "/api/v1/apply", body)
     }
 
-    override suspend fun factoryReset(): G11Settings {
+    override suspend fun factoryReset(): G1Settings {
         val res = request("POST", "/api/v1/reset", JSONObject())
-        return G11Settings.fromJson(res.getJSONObject("settings"))
+        return G1Settings.fromJson(res.getJSONObject("settings"))
     }
 
     override suspend fun uploadMacro(slot: Int, macro: MacroDef) {
@@ -192,11 +192,7 @@ class LanBridgeTransport(
     override suspend fun pollTelemetry(): List<TelemetryEvent> {
         val res = runCatching { request("GET", "/api/v1/telemetry") }.getOrNull() ?: return emptyList()
         val batt = if (res.isNull("battery_percent")) null else res.optInt("battery_percent")
-        val chg = res.optBoolean("charging", false)
-        val stage = res.optInt("active_dpi_stage", -1).takeIf { it in 1..8 }
-        val rate = res.optInt("polling_rate_hz", -1).takeIf { it > 0 }
-        val lmode = res.optInt("light_mode", -1).takeIf { it in 0..11 }
-        return listOf(TelemetryEvent(batt, chg, stage, rate, lmode))
+        return if (batt != null) listOf(TelemetryEvent(batteryPercent = batt)) else emptyList()
     }
 }
 

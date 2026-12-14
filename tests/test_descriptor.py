@@ -85,7 +85,7 @@ VENDOR_DESC = bytes(
     ]
 )
 
-# Usage page 0x0A as used by the G11 dongle on MI_02 COL03.
+# Usage page 0x0A (Ordinal) — a standard page the G1 does not use.
 ORDINAL_DESC = bytes(
     [
         0x05,
@@ -130,10 +130,10 @@ class TestDescriptor:
         assert desc.has_vendor_collection
         assert desc.by_kind("feature") == [hidparse.Report("feature", 5, 65)]
 
-    def test_ordinal_page_counts_as_vendor(self):
-        desc = hidparse.parse(ORDINAL_DESC)
-        assert desc.has_vendor_collection
-        assert desc.by_kind("feature")[0].length == 17
+    def test_vendor_page_range_only(self):
+        # only the 0xFF00-0xFFFF range is vendor-defined on the G1
+        assert not hidparse.parse(ORDINAL_DESC).has_vendor_collection
+        assert hidparse.parse(ORDINAL_DESC).by_kind("feature")[0].length == 17
 
     def test_usage_page_name(self):
         assert "Vendor-defined" in hidparse.usage_page_name(0xFF00)

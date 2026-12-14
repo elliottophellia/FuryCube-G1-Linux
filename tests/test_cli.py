@@ -13,9 +13,7 @@ def test_version_flag(capsys):
 
 
 def test_set_arguments():
-    args = build_parser().parse_args(
-        ["set", "--dpi", "1600", "--rate", "1000"]
-    )
+    args = build_parser().parse_args(["set", "--dpi", "1600", "--rate", "1000"])
     assert (args.dpi, args.rate) == (1600, 1000)
 
 

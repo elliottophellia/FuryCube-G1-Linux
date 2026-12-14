@@ -1,4 +1,4 @@
-package com.dimnih.furycubeg11.transport
+package com.dimnih.furycubeg1.transport
 
 import android.Manifest
 import android.annotation.SuppressLint
@@ -17,11 +17,12 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
 import androidx.core.content.ContextCompat
-import com.dimnih.furycubeg11.protocol.G11Encoding
-import com.dimnih.furycubeg11.protocol.G11Packets
-import com.dimnih.furycubeg11.protocol.G11Settings
-import com.dimnih.furycubeg11.protocol.MacroDef
-import com.dimnih.furycubeg11.protocol.TelemetryEvent
+import com.dimnih.furycubeg1.protocol.G1Encoding
+import com.dimnih.furycubeg1.protocol.G1Packets
+import com.dimnih.furycubeg1.protocol.G1Tables
+import com.dimnih.furycubeg1.protocol.G1Settings
+import com.dimnih.furycubeg1.protocol.MacroDef
+import com.dimnih.furycubeg1.protocol.TelemetryEvent
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -34,11 +35,11 @@ data class BleMouseCandidate(
     val address: String,
     val rssi: Int,
     val bonded: Boolean,
-    val isG11Match: Boolean,
+    val isG1Match: Boolean,
 )
 
 /**
- * Direct Bluetooth Low Energy (BLE) transport for FuryCube G11 in BLE mode (`G11*`).
+ * Direct Bluetooth Low Energy (BLE) transport for FuryCube G1 in BLE mode (`G1*`).
  *
  * Scans for nearby BLE HID mice (plus already-bonded Bluetooth devices), connects via
  * [BluetoothGatt], reads standard Battery Service (`0x180F`), and discovers HID Service
@@ -88,9 +89,9 @@ class BluetoothMouseTransport(
 
     fun isBluetoothEnabled(): Boolean = adapter()?.isEnabled == true
 
-    private fun isG11Name(name: String?): Boolean {
+    private fun isG1Name(name: String?): Boolean {
         val u = name?.uppercase() ?: return false
-        return "G11" in u || "FURYCUBE" in u || "XENTA" in u
+        return listOf("G1", "FURYCUBE", "EVISION", "E-YOOSO", "XENTA", "3-MODE").any { it in u }
     }
 
     fun bondedCandidates(): List<BleMouseCandidate> {
@@ -103,9 +104,9 @@ class BluetoothMouseTransport(
                 address = dev.address,
                 rssi = -45,
                 bonded = true,
-                isG11Match = isG11Name(nm),
+                isG1Match = isG1Name(nm),
             )
-        }.sortedByDescending { it.isG11Match }
+        }.sortedByDescending { it.isG1Match }
     }
 
     suspend fun scanNearby(durationMs: Long = 3500L, includeAll: Boolean = false): List<BleMouseCandidate> =
@@ -116,21 +117,21 @@ class BluetoothMouseTransport(
             val scanner = bt.bluetoothLeScanner ?: error("BLE scanner unavailable on this device.")
 
             val found = linkedMapOf<String, BleMouseCandidate>()
-            bondedCandidates().forEach { if (includeAll || it.isG11Match) found[it.address] = it }
+            bondedCandidates().forEach { if (includeAll || it.isG1Match) found[it.address] = it }
 
             val cb = object : ScanCallback() {
                 override fun onScanResult(callbackType: Int, result: ScanResult) {
                     val dev = result.device ?: return
                     val nm = dev.name ?: result.scanRecord?.deviceName ?: "BLE Device"
                     val hasHid = result.scanRecord?.serviceUuids?.any { it.uuid == UUID_HID_SERVICE } == true
-                    val matched = isG11Name(nm) || hasHid
+                    val matched = isG1Name(nm) || hasHid
                     if (includeAll || matched) {
                         found[dev.address] = BleMouseCandidate(
                             name = nm,
                             address = dev.address,
                             rssi = result.rssi,
                             bonded = dev.bondState == BluetoothDevice.BOND_BONDED,
-                            isG11Match = matched,
+                            isG1Match = matched,
                         )
                     }
                 }
@@ -139,7 +140,7 @@ class BluetoothMouseTransport(
             scanner.startScan(null, settings, cb)
             delay(durationMs)
             runCatching { scanner.stopScan(cb) }
-            found.values.sortedWith(compareByDescending<BleMouseCandidate> { it.isG11Match }.thenByDescending { it.rssi })
+            found.values.sortedWith(compareByDescending<BleMouseCandidate> { it.isG1Match }.thenByDescending { it.rssi })
         }
 
     suspend fun connectToAddress(address: String): ConnectionStatus = withContext(Dispatchers.IO) {
@@ -151,7 +152,7 @@ class BluetoothMouseTransport(
         val deferred = CompletableDeferred<Boolean>()
         connectDeferred = deferred
         activeAddress = address
-        activeName = device.name ?: "FuryCube G11 BLE"
+        activeName = device.name ?: "FuryCube G1 BLE"
 
         val gattCallback = object : BluetoothGattCallback() {
             override fun onConnectionStateChange(gatt: BluetoothGatt, status: Int, newState: Int) {
@@ -232,7 +233,7 @@ class BluetoothMouseTransport(
     }
 
     private suspend fun writePacket(payload: ByteArray, note: String) {
-        val gatt = activeGatt ?: error("Connect to a Bluetooth G11 mouse first.")
+        val gatt = activeGatt ?: error("Connect to a Bluetooth G1 mouse first.")
         val target = writableFeatureChars.firstOrNull { ch ->
             // Prefer Feature report characteristics when descriptor 0x2908 marks type == 3 (Feature)
             val ref = ch.getDescriptor(UUID_REPORT_REF)
@@ -261,7 +262,7 @@ class BluetoothMouseTransport(
                 System.currentTimeMillis(),
                 "TX",
                 "0x%02X".format(payload[0].toInt() and 0xFF),
-                G11Encoding.toHex(payload),
+                G1Encoding.toHex(payload),
                 "BLE $note",
             ),
         )
@@ -273,7 +274,7 @@ class BluetoothMouseTransport(
                 connected = false,
                 kind = kind,
                 deviceLabel = "Permission needed",
-                detail = "Tap Grant Bluetooth Permission to scan for your G11",
+                detail = "Tap Grant Bluetooth Permission to scan for your G1",
             )
             !isBluetoothEnabled() -> ConnectionStatus(
                 connected = false,
@@ -284,56 +285,72 @@ class BluetoothMouseTransport(
             isConnected && activeGatt != null -> ConnectionStatus(
                 connected = true,
                 kind = kind,
-                deviceLabel = activeName ?: "FuryCube G11 BLE",
+                deviceLabel = activeName ?: "FuryCube G1 BLE",
                 detail = "${activeAddress ?: ""} • GATT (${writableFeatureChars.size} writable)",
                 batteryPercent = lastBattery,
             )
             else -> {
-                val bonded = bondedCandidates().firstOrNull { it.isG11Match }
+                val bonded = bondedCandidates().firstOrNull { it.isG1Match }
                 ConnectionStatus(
                     connected = false,
                     kind = kind,
                     deviceLabel = bonded?.name ?: "Ready to scan",
-                    detail = bonded?.let { "Paired (${it.address}) — tap Connect" } ?: "Put G11 switch to BT mode and scan",
+                    detail = bonded?.let { "Paired (${it.address}) — tap Connect" } ?: "Put G1 switch to BT mode and scan",
                 )
             }
         }
     }
 
-    override suspend fun readSettings(base: G11Settings): G11Settings {
-        if (!isConnected) error("Connect to your Bluetooth G11 mouse first.")
+    override suspend fun readSettings(base: G1Settings): G1Settings {
+        if (!isConnected) error("Connect to your Bluetooth G1 mouse first.")
         pollTelemetry()
         return base
     }
 
-    override suspend fun writeSettings(cfg: G11Settings, includeButtons: Boolean) {
-        val safeButtons = cfg.buttons.toMutableList().apply { if (1 !in this) this[0] = 1 }
-        val packets = mutableListOf(
-            G11Packets.buildSyncPacket() to "Sync",
-            G11Packets.buildDpiSensorPacket(cfg) to "DPI & Sensor",
-            G11Packets.buildLightDebouncePacket(cfg) to "Lighting",
-            G11Packets.buildPollingRatePacket(cfg.pollingRateHz) to "Report Rate",
-        )
+    override suspend fun writeSettings(cfg: G1Settings, includeButtons: Boolean) {
+        // The G1 uses a session-based memory protocol: open, write, close.
+        writePacket(G1Packets.toReport(G1Packets.buildBeginFrame()), "Begin session")
+        delay(150)
+        G1Packets.buildWriteSettingsFrame(cfg.profile, G1Packets.buildSettingsBlob(cfg)).forEach { frame ->
+            writePacket(G1Packets.toReport(frame), "Write settings")
+            delay(200)
+        }
         if (includeButtons) {
-            packets.add(G11Packets.buildButtonMapPacket(safeButtons, cfg.fireDelayMs, cfg.shortcuts, cfg.buttonMacros, false) to "Buttons")
+            val blob = ByteArray(36)
+            cfg.keys.take(12).forEach { (key, action) ->
+                val pos = key.coerceIn(0, 11) * 3
+                blob[pos] = (action and 0xFF).toByte()
+                blob[pos + 1] = ((action shr 8) and 0xFF).toByte()
+                blob[pos + 2] = ((action shr 16) and 0xFF).toByte()
+            }
+            G1Packets.buildWriteRegionFrames(blob, cfg.profile * G1Tables.PROFILE_STRIDE + 32)
+                .forEach { frame ->
+                    writePacket(G1Packets.toReport(frame), "Write keys")
+                    delay(200)
+                }
         }
-        for ((pkt, note) in packets) {
-            writePacket(pkt, note)
-            delay(250)
-        }
+        writePacket(G1Packets.toReport(G1Packets.buildCommitFrame()), "Commit session")
     }
 
-    override suspend fun factoryReset(): G11Settings {
-        val def = G11Settings(softFire = false)
+    override suspend fun factoryReset(): G1Settings {
+        val def = G1Settings()
         writeSettings(def, includeButtons = true)
         return def
     }
 
     override suspend fun uploadMacro(slot: Int, macro: MacroDef) {
-        G11Packets.buildMacroPackets(slot, macro).forEachIndexed { idx, chunk ->
-            writePacket(chunk, "Macro ${slot + 1} (${idx + 1}/3)")
+        writePacket(G1Packets.toReport(G1Packets.buildBeginFrame()), "Begin session")
+        delay(150)
+        val table = ByteArray(G1Tables.MACRO_TABLE_SIZE)
+        val pos = slot * G1Tables.MACRO_ENTRY
+        table[pos] = macro.repeatMode.toByte()
+        table[pos + 1] = macro.repeatCount.toByte()
+        table[pos + 2] = macro.steps.size.toByte()
+        G1Packets.buildWriteRegionFrames(table).forEachIndexed { idx, frame ->
+            writePacket(G1Packets.toReport(frame), "Macro table (${idx + 1})")
             delay(250)
         }
+        writePacket(G1Packets.toReport(G1Packets.buildCommitFrame()), "Commit session")
     }
 
     override suspend fun pollTelemetry(): List<TelemetryEvent> = withContext(Dispatchers.IO) {

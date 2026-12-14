@@ -1,8 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- FuryCube G1 2.4GHz dongle (1d57:fa60), variant (fa65), wired (2047) -->
-    <usb-device vendor-id="7511" product-id="64096" />
-    <usb-device vendor-id="7511" product-id="64101" />
-    <usb-device vendor-id="7511" product-id="8263" />
+    <!-- FuryCube G1 wired (320f:226e) and 2.4GHz dongle (320f:226f) -->
+    <usb-device vendor-id="12815" product-id="8814" />
+    <usb-device vendor-id="12815" product-id="8815" />
 </resources>
-

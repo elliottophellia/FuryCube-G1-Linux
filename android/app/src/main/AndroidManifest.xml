@@ -6,7 +6,7 @@
         android:name="android.hardware.usb.host"
         android:required="false" />
 
-    <!-- Optional Bluetooth LE scan/connect (G11* BLE mode) -->
+    <!-- Optional Bluetooth LE scan/connect (G1 BLE mode) -->
     <uses-feature
         android:name="android.hardware.bluetooth_le"
         android:required="false" />

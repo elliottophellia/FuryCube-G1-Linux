@@ -1,8 +1,8 @@
-package com.dimnih.furycubeg11.data
+package com.dimnih.furycubeg1.data
 
 import android.content.Context
-import com.dimnih.furycubeg11.protocol.G11Settings
-import com.dimnih.furycubeg11.protocol.MacroDef
+import com.dimnih.furycubeg1.protocol.G1Settings
+import com.dimnih.furycubeg1.protocol.MacroDef
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -19,24 +19,24 @@ class ProfileRepository(context: Context) {
             ?.sorted()
             .orEmpty()
         if (names.isEmpty()) {
-            saveProfile("Default", G11Settings())
+            saveProfile("Default", G1Settings())
             return listOf("Default")
         }
         return names
     }
 
-    fun loadProfile(name: String): G11Settings {
+    fun loadProfile(name: String): G1Settings {
         val file = File(profilesDir, "$name.json")
-        if (!file.isFile) return G11Settings()
+        if (!file.isFile) return G1Settings()
         return runCatching {
             val obj = JSONObject(file.readText(Charsets.UTF_8))
-            val cfg = G11Settings.fromJson(obj)
+            val cfg = G1Settings.fromJson(obj)
             if (obj.optInt("schema_version", 1) != 2) saveProfile(name, cfg)
             cfg
-        }.getOrDefault(G11Settings())
+        }.getOrDefault(G1Settings())
     }
 
-    fun saveProfile(name: String, cfg: G11Settings) {
+    fun saveProfile(name: String, cfg: G1Settings) {
         val safe = name.replace(Regex("[^A-Za-z0-9_\\- ]"), "_").trim().ifEmpty { "Default" }
         File(profilesDir, "$safe.json").writeText(cfg.toJson().toString(2), Charsets.UTF_8)
     }

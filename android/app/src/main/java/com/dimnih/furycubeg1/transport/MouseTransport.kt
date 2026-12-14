@@ -1,19 +1,19 @@
-package com.dimnih.furycubeg11.transport
+package com.dimnih.furycubeg1.transport
 
-import com.dimnih.furycubeg11.protocol.G11Settings
-import com.dimnih.furycubeg11.protocol.MacroDef
-import com.dimnih.furycubeg11.protocol.TelemetryEvent
+import com.dimnih.furycubeg1.protocol.G1Settings
+import com.dimnih.furycubeg1.protocol.MacroDef
+import com.dimnih.furycubeg1.protocol.TelemetryEvent
 
 enum class TransportKind(val label: String, val shortLabel: String, val subtitle: String) {
     BLUETOOTH_LE(
         "Bluetooth LE (Direct)",
         "Bluetooth",
-        "Pair and scan directly for your G11 mouse over Bluetooth Low Energy",
+        "Pair and scan directly for your G1 mouse over Bluetooth Low Energy",
     ),
     LAN_BRIDGE(
         "Linux Wi-Fi / Emulator Bridge",
         "Bridge",
-        "Control the G11 plugged into your Linux PC (Wi-Fi or 10.0.2.2)",
+        "Control the G1 plugged into your Linux PC (Wi-Fi or 10.0.2.2)",
     ),
     USB_OTG(
         "USB-OTG Cable / Dongle",
@@ -47,9 +47,9 @@ data class PacketLogEntry(
 interface MouseTransport {
     val kind: TransportKind
     suspend fun detect(): ConnectionStatus
-    suspend fun readSettings(base: G11Settings): G11Settings
-    suspend fun writeSettings(cfg: G11Settings, includeButtons: Boolean = true)
-    suspend fun factoryReset(): G11Settings
+    suspend fun readSettings(base: G1Settings): G1Settings
+    suspend fun writeSettings(cfg: G1Settings, includeButtons: Boolean = true)
+    suspend fun factoryReset(): G1Settings
     suspend fun uploadMacro(slot: Int, macro: MacroDef)
     suspend fun pollTelemetry(): List<TelemetryEvent>
 }

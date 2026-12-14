@@ -1,26 +1,25 @@
-package com.dimnih.furycubeg11.viewmodel
+package com.dimnih.furycubeg1.viewmodel
 
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import com.dimnih.furycubeg11.data.ProfileRepository
-import com.dimnih.furycubeg11.protocol.G11Encoding
-import com.dimnih.furycubeg11.protocol.G11Ids
-import com.dimnih.furycubeg11.protocol.G11Settings
-import com.dimnih.furycubeg11.protocol.G11Tables
-import com.dimnih.furycubeg11.protocol.MacroDef
-import com.dimnih.furycubeg11.protocol.MacroStep
-import com.dimnih.furycubeg11.protocol.RgbColor
-import com.dimnih.furycubeg11.transport.BleMouseCandidate
-import com.dimnih.furycubeg11.transport.BluetoothMouseTransport
-import com.dimnih.furycubeg11.transport.ConnectionStatus
-import com.dimnih.furycubeg11.transport.DiscoveredBridge
-import com.dimnih.furycubeg11.transport.LanBridgeTransport
-import com.dimnih.furycubeg11.transport.MouseTransport
-import com.dimnih.furycubeg11.transport.PacketLogEntry
-import com.dimnih.furycubeg11.transport.SimulatorTransport
-import com.dimnih.furycubeg11.transport.TransportKind
-import com.dimnih.furycubeg11.transport.UsbOtgTransport
+import com.dimnih.furycubeg1.data.ProfileRepository
+import com.dimnih.furycubeg1.protocol.G1Encoding
+import com.dimnih.furycubeg1.protocol.G1Tables
+import com.dimnih.furycubeg1.protocol.G1Settings
+import com.dimnih.furycubeg1.protocol.G1Tables
+import com.dimnih.furycubeg1.protocol.MacroDef
+import com.dimnih.furycubeg1.protocol.MacroStep
+import com.dimnih.furycubeg1.transport.BleMouseCandidate
+import com.dimnih.furycubeg1.transport.BluetoothMouseTransport
+import com.dimnih.furycubeg1.transport.ConnectionStatus
+import com.dimnih.furycubeg1.transport.DiscoveredBridge
+import com.dimnih.furycubeg1.transport.LanBridgeTransport
+import com.dimnih.furycubeg1.transport.MouseTransport
+import com.dimnih.furycubeg1.transport.PacketLogEntry
+import com.dimnih.furycubeg1.transport.SimulatorTransport
+import com.dimnih.furycubeg1.transport.TransportKind
+import com.dimnih.furycubeg1.transport.UsbOtgTransport
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -31,7 +30,7 @@ import kotlinx.coroutines.launch
 import org.json.JSONObject
 
 data class HubUiState(
-    val settings: G11Settings = G11Settings(),
+    val settings: G1Settings = G1Settings(),
     val status: ConnectionStatus = ConnectionStatus(),
     val transportKind: TransportKind = TransportKind.LAN_BRIDGE,
     val bridgeHost: String = "10.0.2.2",
@@ -75,7 +74,7 @@ class HubViewModel(app: Application) : AndroidViewModel(app) {
             bleCandidates = bleTransport.bondedCandidates(),
             profiles = repo.listProfiles(),
             activeProfile = repo.listProfiles().first(),
-            macros = repo.loadMacros(),
+            macros = repo.loadMacros().ifEmpty { List(8) { MacroDef(name = "Macro ${it + 1}") } },
         ),
     )
     val ui: StateFlow<HubUiState> = _ui.asStateFlow()
@@ -230,7 +229,7 @@ class HubViewModel(app: Application) : AndroidViewModel(app) {
                 .onSuccess { cfg ->
                     repo.saveProfile(_ui.value.activeProfile, cfg)
                     _ui.update {
-                        it.copy(settings = cfg, dirty = false, busyLabel = null, message = "Synced active settings from FuryCube G11")
+                        it.copy(settings = cfg, dirty = false, busyLabel = null, message = "Synced active settings from FuryCube G1")
                     }
                 }
                 .onFailure { exc ->
@@ -283,25 +282,13 @@ class HubViewModel(app: Application) : AndroidViewModel(app) {
             var cfg = state.settings
             var changed = false
             for (ev in events) {
-                ev.charging?.let { status = status.copy(charging = it) }
                 ev.batteryPercent?.let { status = status.copy(batteryPercent = it) }
-                ev.activeDpiStage?.let {
-                    if (it != cfg.activeDpiStage) {
-                        cfg = cfg.copy(activeDpiStage = it)
+                when (ev.kind) {
+                    "profile" -> if (ev.index != cfg.activeStage) {
+                        cfg = cfg.copy(activeStage = ev.index.coerceIn(0, 4))
                         changed = true
                     }
-                }
-                ev.pollingRateHz?.let {
-                    if (it != cfg.pollingRateHz) {
-                        cfg = cfg.copy(pollingRateHz = it)
-                        changed = true
-                    }
-                }
-                ev.lightMode?.let {
-                    if (it != cfg.lightMode) {
-                        cfg = cfg.copy(lightMode = it)
-                        changed = true
-                    }
+                    "settings" -> changed = true
                 }
             }
             if (changed) repo.saveProfile(state.activeProfile, cfg)
@@ -309,7 +296,7 @@ class HubViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun updateSettings(transform: (G11Settings) -> G11Settings) {
+    fun updateSettings(transform: (G1Settings) -> G1Settings) {
         _ui.update { st ->
             val updated = transform(st.settings)
             repo.saveProfile(st.activeProfile, updated)
@@ -321,101 +308,96 @@ class HubViewModel(app: Application) : AndroidViewModel(app) {
         _ui.update { it.copy(selectedButtonSlot = slot) }
     }
 
-    fun assignButtonAction(slot: Int, actionId: Int) {
-        val candidate = _ui.value.settings.buttons.toMutableList()
-        if (slot in candidate.indices) candidate[slot] = actionId
-        if (1 !in candidate) {
+    /**
+     * Assign one of the named key actions (see [G1Tables.BUTTON_ACTIONS]).
+     * Editor ids 16 (shortcut) and 17 (macro) resolve to their encodings.
+     */
+    fun assignButtonAction(key: Int, actionId: Int) {
+        val current = _ui.value.settings.keys[key] ?: 0xA00000L
+        val resolved: Long = when (actionId) {
+            16 -> if (current ushr 16 == 0x16L) current else (0x16L shl 16) or (0x06L shl 8) or 0x01L
+            17 -> if (current ushr 16 == 0x12L) current else (0x12L shl 16)
+            else -> actionId.toLong() and 0xFFFFFFL
+        }
+        val candidate = _ui.value.settings.keys.toMutableMap()
+        candidate[key] = resolved
+        if (candidate.values.none { it == G1Tables.KEY_LEFT_CLICK }) {
             _ui.update {
-                it.copy(error = "Left-Click Safety Guard: At least one physical button must stay Left Click.")
+                it.copy(error = "Left-Click Safety Guard: at least one key must stay Left Click.")
             }
             return
         }
+        updateSettings { cfg -> cfg.copy(keys = candidate) }
+    }
+
+    fun setKeyShortcut(key: Int, modMask: Int, hidKey: Int) {
         updateSettings { cfg ->
-            val sc = cfg.shortcuts.toMutableMap()
-            val mc = cfg.buttonMacros.toMutableMap()
-            if (actionId == 16 && slot !in sc) sc[slot] = 0x01 to 0x06
-            if (actionId == 17 && slot !in mc) mc[slot] = 0
-            cfg.copy(buttons = candidate, shortcuts = sc, buttonMacros = mc)
+            cfg.copy(keys = cfg.keys + (key to ((0x16L shl 16) or ((hidKey and 0xFF).toLong() shl 8) or (modMask and 0x0F).toLong())))
         }
     }
 
-    fun setSlotShortcut(slot: Int, modMask: Int, hidKey: Int) {
+    fun setKeyMacro(key: Int, macroSlot: Int) {
         updateSettings { cfg ->
-            val sc = cfg.shortcuts.toMutableMap()
-            sc[slot] = (modMask and 0x0F) to (hidKey and 0xFF)
-            cfg.copy(shortcuts = sc)
-        }
-    }
-
-    fun setSlotMacro(slot: Int, macroSlot: Int) {
-        updateSettings { cfg ->
-            val mc = cfg.buttonMacros.toMutableMap()
-            mc[slot] = macroSlot.coerceIn(0, 7)
-            cfg.copy(buttonMacros = mc)
+            // macro slots are stored as (0x12 << 16) | slot
+            cfg.copy(keys = cfg.keys + (key to ((0x12L shl 16) or (macroSlot and 0x0F).toLong())))
         }
     }
 
     fun restoreDefaultButtons() {
-        updateSettings { cfg ->
-            cfg.copy(
-                buttons = G11Tables.DEFAULT_BUTTON_IDS,
-                fireDelayMs = 20,
-                shortcuts = emptyMap(),
-                buttonMacros = emptyMap(),
-            )
-        }
+        updateSettings { cfg -> cfg.copy(keys = G1Tables.DEFAULT_KEYS) }
     }
 
     fun setActiveDpiStage(stage: Int) {
         updateSettings { cfg ->
-            val enabled = cfg.dpiEnabled.toMutableList()
-            enabled[stage - 1] = true
-            cfg.copy(activeDpiStage = stage.coerceIn(1, 8), dpiEnabled = enabled)
+            val stages = cfg.dpiStages.toMutableList()
+            val idx = (stage - 1).coerceIn(0, stages.lastIndex)
+            stages[idx] = stages[idx].copy(enabled = true)
+            cfg.copy(activeStage = idx, dpiStages = stages)
         }
     }
 
     fun cycleDpiStage() {
-        val cur = _ui.value.settings.activeDpiStage
-        val enabled = _ui.value.settings.dpiEnabled
-        for (offset in 1..8) {
-            val cand = ((cur - 1 + offset) % 8) + 1
-            if (enabled[cand - 1]) {
-                setActiveDpiStage(cand)
+        val cur = _ui.value.settings.activeStage
+        val stages = _ui.value.settings.dpiStages
+        for (offset in 1..stages.size) {
+            val cand = (cur + offset) % stages.size
+            if (stages[cand].enabled) {
+                setActiveDpiStage(cand + 1)
                 return
             }
         }
     }
 
     fun toggleDpiStage(idx: Int, enabledValue: Boolean) {
-        val cur = _ui.value.settings.dpiEnabled.toMutableList()
-        cur[idx] = enabledValue
-        if (cur.none { it }) {
+        val cur = _ui.value.settings.dpiStages.toMutableList()
+        cur[idx] = cur[idx].copy(enabled = enabledValue)
+        if (cur.none { it.enabled }) {
             _ui.update { it.copy(error = "At least one DPI stage must stay enabled.") }
             return
         }
-        updateSettings { it.copy(dpiEnabled = cur) }
+        updateSettings { it.copy(dpiStages = cur) }
     }
 
     fun setDpiValue(idx: Int, dpi: Int) {
-        val snapped = G11Encoding.snapDpi(dpi)
+        val snapped = G1Encoding.snapDpi(dpi)
         updateSettings { cfg ->
             val stages = cfg.dpiStages.toMutableList()
-            stages[idx] = snapped
+            stages[idx] = stages[idx].copy(x = snapped, y = snapped)
             cfg.copy(dpiStages = stages)
         }
     }
 
-    fun setDpiColor(idx: Int, color: RgbColor) {
+    fun setDpiXY(idx: Int, x: Int, y: Int) {
         updateSettings { cfg ->
-            val colors = cfg.dpiColors.toMutableList()
-            colors[idx] = color
-            cfg.copy(dpiColors = colors)
+            val stages = cfg.dpiStages.toMutableList()
+            stages[idx] = stages[idx].copy(x = G1Encoding.snapDpi(x), y = G1Encoding.snapDpi(y))
+            cfg.copy(dpiStages = stages)
         }
     }
 
     // --- Macro editor ---
     fun selectMacroSlot(slot: Int) {
-        _ui.update { it.copy(selectedMacroSlot = slot.coerceIn(0, 7)) }
+        _ui.update { it.copy(selectedMacroSlot = slot.coerceIn(0, G1Tables.MACRO_SLOTS - 1)) }
     }
 
     fun updateCurrentMacro(transform: (MacroDef) -> MacroDef) {
@@ -499,10 +481,10 @@ class HubViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun importProfileJson(jsonText: String) {
-        runCatching { G11Settings.fromJson(JSONObject(jsonText)) }
+        runCatching { G1Settings.fromJson(JSONObject(jsonText)) }
             .onSuccess { imported ->
                 repo.saveProfile(_ui.value.activeProfile, imported)
-                _ui.update { it.copy(settings = imported, dirty = true, message = "Imported profile JSON (schema v${G11Ids.SCHEMA_VERSION})") }
+                _ui.update { it.copy(settings = imported, dirty = true, message = "Imported profile JSON (schema v${G1Tables.SCHEMA_VERSION})") }
             }
             .onFailure { exc ->
                 _ui.update { it.copy(error = "Invalid profile JSON: ${exc.message}") }
