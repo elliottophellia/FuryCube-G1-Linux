@@ -12,7 +12,8 @@ import struct
 import sys
 from dataclasses import dataclass
 
-from .. import BLE_PLACEHOLDER_IDS, DONGLE_PRODUCT_IDS, DONGLE_VENDOR_ID
+from .. import PRODUCT_ID_WIRED, PRODUCT_IDS, VENDOR_ID
+from ..protocol.tables import CONFIG_USAGE, CONFIG_USAGE_PAGE
 from .descriptor import Descriptor, parse
 
 IS_LINUX = sys.platform.startswith("linux")
@@ -71,16 +72,9 @@ class DeviceInfo:
         return (self.vendor_id, self.product_id)
 
     @property
-    def is_dongle(self) -> bool:
-        return self.vendor_id == DONGLE_VENDOR_ID and self.product_id in DONGLE_PRODUCT_IDS
-
-    @property
-    def is_ble_g11(self) -> bool:
-        return self.ids == BLE_PLACEHOLDER_IDS and self.name.upper().startswith("G11")
-
-    @property
-    def is_g11(self) -> bool:
-        return self.is_dongle or self.is_ble_g11
+    def is_g1(self) -> bool:
+        """A G1 in wired mode or its 2.4 GHz receiver."""
+        return self.vendor_id == VENDOR_ID and self.product_id in PRODUCT_IDS
 
     def __str__(self) -> str:
         return f"{self.path} [{self.bus}] {self.vendor_id:04x}:{self.product_id:04x} {self.name}"
@@ -174,6 +168,10 @@ class HidDevice:
             raise ValueError("payload kosong")
         return fcntl.ioctl(self._fd, _iocsfeature(len(payload)), bytearray(payload))
 
+    def write_report(self, report_id: int, frame: bytes) -> int:
+        """Send an output report: the report id first, then the data bytes."""
+        return os.write(self._fd, bytes([report_id & 0xFF]) + bytes(frame))
+
     def write(self, payload: bytes) -> int:
         return os.write(self._fd, payload)
 
@@ -184,7 +182,7 @@ class HidDevice:
             return b""
 
 
-def enumerate_devices(only_g11: bool = True) -> list[DeviceInfo]:
+def enumerate_devices(only_g1: bool = True) -> list[DeviceInfo]:
     """Collect info for every hidraw node that can be opened."""
     found = []
     for path in sorted(glob.glob("/dev/hidraw*"), key=_hidraw_sort_key):
@@ -193,7 +191,7 @@ def enumerate_devices(only_g11: bool = True) -> list[DeviceInfo]:
                 info = dev.info()
         except (HidError, OSError):
             continue
-        if not only_g11 or info.is_g11:
+        if not only_g1 or info.is_g1:
             found.append(info)
     return found
 
@@ -204,17 +202,22 @@ def _hidraw_sort_key(path: str):
 
 
 def find_config_interface() -> DeviceInfo | None:
-    """Node hidraw yang paling mungkin menerima perintah konfigurasi.
+    """Find the hidraw node that carries the G1 configuration channel.
 
-    Prioritas: punya feature report pada usage page vendor, lalu feature report
-    terpanjang. Kanal config biasanya jauh lebih lebar dari report input mouse.
+    The configuration channel is the 64-byte output report (id 4) of the
+    vendor collection on usage page ``0xFF1C``, usage ``0x0092`` — interface 1
+    of the wired mouse and of the 2.4 GHz receiver.
     """
-    candidates = [d for d in enumerate_devices() if d.descriptor.by_kind("feature")]
-    if not candidates:
+    matches = []
+    for info in enumerate_devices():
+        if not info.descriptor.has_collection(CONFIG_USAGE_PAGE, CONFIG_USAGE):
+            continue
+        if any(r.length >= 64 for r in info.descriptor.by_kind("output")):
+            matches.append(info)
+    if not matches:
         return None
 
-    def score(info: DeviceInfo):
-        longest = max(r.length for r in info.descriptor.by_kind("feature"))
-        return (info.descriptor.has_vendor_collection, longest)
-
-    return max(candidates, key=score)
+    # Both the cable and the receiver can carry the channel; the wired
+    # identity is lossless and answers instantly, so prefer it.
+    matches.sort(key=lambda d: 0 if d.product_id == PRODUCT_ID_WIRED else 1)
+    return matches[0]

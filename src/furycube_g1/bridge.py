@@ -24,9 +24,6 @@ from .input_daemon import start_daemon
 from .protocol import (
     G1Settings,
     MacroDef,
-    build_button_map_packet,
-    build_dpi_sensor_packet,
-    build_light_debounce_packet,
 )
 
 DEFAULT_BRIDGE_PORT = 8765
@@ -45,6 +42,7 @@ class BridgeState:
     charging: bool = False
     active_profile: str = "Default"
     start_input_helper: bool = True
+    scroll_multiplier: int = 3
 
     def health_payload(self) -> dict[str, Any]:
         with self.lock:
@@ -76,43 +74,35 @@ class BridgeState:
             events = self.controller.poll_telemetry()
             changed = False
             for ev in events:
-                if ev.charging is not None:
-                    self.charging = ev.charging
-                if ev.battery_percent is not None:
-                    self.battery_percent = ev.battery_percent
-                if ev.active_dpi_stage is not None and ev.active_dpi_stage != cfg.active_dpi_stage:
-                    cfg.active_dpi_stage = ev.active_dpi_stage
+                if ev.kind == "profile" and ev.index != cfg.active_stage:
+                    cfg.active_stage = min(ev.index, len(cfg.dpi_stages) - 1)
                     changed = True
-                if ev.polling_rate_hz is not None and ev.polling_rate_hz != cfg.polling_rate_hz:
-                    cfg.polling_rate_hz = ev.polling_rate_hz
-                    changed = True
-                if ev.light_mode is not None and ev.light_mode != cfg.light_mode:
-                    cfg.light_mode = ev.light_mode
+                if ev.kind == "settings":
                     changed = True
             if changed:
                 self.controller.save_profile(self.active_profile, cfg)
             return {
-                "battery_percent": self.battery_percent,
-                "charging": self.charging,
-                "active_dpi_stage": cfg.active_dpi_stage,
+                "active_stage": cfg.active_stage,
                 "polling_rate_hz": cfg.polling_rate_hz,
-                "light_mode": cfg.light_mode,
                 "events": len(events),
             }
 
 
 def _packet_preview(cfg: G1Settings) -> dict[str, str]:
-    """Return hex strings of the primary outgoing packets for diagnostics."""
+    """Return hex strings of the primary outgoing frames for diagnostics."""
+    from .controller import settings_blob
+    from .protocol import (
+        SUBFN,
+        build_begin_frame,
+        build_commit_frame,
+        build_write_settings_frame,
+    )
+
     return {
-        "report_0x04": build_dpi_sensor_packet(cfg).hex(" "),
-        "report_0x05": build_light_debounce_packet(cfg).hex(" "),
-        "report_0x08": build_button_map_packet(
-            cfg.buttons,
-            fire_delay_ms=cfg.fire_delay_ms,
-            shortcuts=cfg.shortcuts,
-            button_macros=cfg.button_macros,
-            soft_fire=cfg.soft_fire,
-        ).hex(" "),
+        "begin": build_begin_frame().hex(" "),
+        "settings": build_write_settings_frame(cfg.profile, settings_blob(cfg), 55)[0].hex(" "),
+        "commit": build_commit_frame().hex(" "),
+        "subfn": f"{SUBFN.WRITE_SETTINGS:#04x}",
     }
 
 
@@ -217,15 +207,12 @@ def make_handler(state: BridgeState) -> type[BaseHTTPRequestHandler]:
                         str(body.get("profile") or state.active_profile).strip() or "Default"
                     )
                     cfg = G1Settings.from_dict(body.get("settings", body))
-                    include_buttons = bool(body.get("include_buttons", True))
                     with state.lock:
                         state.active_profile = profile_name
-                        state.controller.apply_to_device(cfg, include_buttons=include_buttons)
+                        state.controller.apply_to_device(cfg)
                         state.controller.save_profile(profile_name, cfg)
                         if state.start_input_helper:
-                            start_daemon(
-                                cfg.scroll_multiplier, cfg.fire_delay_ms if cfg.soft_fire else 0
-                            )
+                            start_daemon(state.scroll_multiplier, 0)
                     self._send_json(
                         HTTPStatus.OK,
                         {

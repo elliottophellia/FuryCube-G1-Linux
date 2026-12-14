@@ -116,6 +116,10 @@ class Descriptor:
     reports: list[Report] = field(default_factory=list)
     raw: bytes = b""
 
+    def has_collection(self, usage_page: int, usage: int) -> bool:
+        """Tell whether a top-level collection with this page and usage exists."""
+        return any(c.usage_page == usage_page and c.usage == usage for c in self.collections)
+
     def by_kind(self, kind: str) -> list[Report]:
         """Return the reports of one kind.
 

@@ -1,11 +1,14 @@
 """FURYCUBE HUB for Linux: native configuration tool for the FuryCube G1 mouse."""
 
-__version__ = "1.1.0"
+__version__ = "2.0.0"
 
-# USB identifiers (recovered from FURYCUBE.exe, ``CMS_2_Page``)
-DONGLE_VENDOR_ID = 0x1D57
-DONGLE_PRODUCT_IDS = (0xFA60, 0xFA65, 0x2047)  # 2.4 GHz dongle / variants / wired
+# USB identities (recovered from G1 MOUSE.exe, see docs/protocol.md).
+# The Evision VS11M17A platform presents itself differently on the cable and
+# through the 2.4 GHz receiver; both carry the same configuration channel.
+VENDOR_ID = 0x320F
+PRODUCT_ID_WIRED = 0x226E  # "EVISION 3-mode mouse"
+PRODUCT_ID_DONGLE = 0x226F  # "Telink 2.4G Wireless Receiver"
+PRODUCT_IDS = (PRODUCT_ID_WIRED, PRODUCT_ID_DONGLE)
 
-# Bluetooth LE mode: the BK3633 firmware reports a Microsoft placeholder
-# VID/PID, so it must be matched by device name (``3-mode mouse``) as well.
-BLE_PLACEHOLDER_IDS = (0x045E, 0x0077)
+# Older firmware recorded in the vendor DefaultData/Mouse.json.
+LEGACY_VENDOR_ID = 0x0C45

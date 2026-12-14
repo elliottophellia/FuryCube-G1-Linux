@@ -25,19 +25,16 @@ from ..protocol import HID_KEYCODES, HID_KEYNAMES
 
 ASSETS_DIR = Path(__file__).resolve().parent.parent / "assets"
 
-# The 9 physical G1 controls and their hardware slot indices:
-# 0=Left(1), 1=Right(2), 2=Middle(3), 7=Forward(4), 6=Backward(5),
-# 3=DPI Cycle(6), 4=Fire(10), 16=Scroll Up(11), 17=Scroll Down(12)
+# The seven physical G1 controls and their key indices in the vendor key list:
+# 1=Left, 0=Right, 2=Wheel, 3=Forward, 4=Back, 5=DPI+, 6=DPI-
 PRIMARY_BUTTON_SLOTS: list[tuple[int, str]] = [
-    (0, "Left Click"),
-    (1, "Right Click"),
+    (1, "Left Click"),
+    (0, "Right Click"),
     (2, "Middle Click (wheel press)"),
-    (7, "Forward (side button)"),
-    (6, "Backward (side button)"),
-    (3, "DPI button"),
-    (4, "Fire button"),
-    (16, "Scroll Up (wheel)"),
-    (17, "Scroll Down (wheel)"),
+    (3, "Forward (side button)"),
+    (4, "Backward (side button)"),
+    (5, "DPI+ (top button)"),
+    (6, "DPI- (bottom button)"),
 ]
 
 POLLING_SUBTITLES = {
@@ -46,15 +43,6 @@ POLLING_SUBTITLES = {
     500: "500 Hz\nGaming",
     1000: "1000 Hz\nSmoothest",
 }
-
-PRESET_COLORS = [
-    (0, 210, 255),
-    (255, 60, 60),
-    (40, 230, 120),
-    (175, 80, 255),
-    (255, 140, 0),
-    (255, 255, 255),
-]
 
 MACRO_REPEAT_MODES: list[tuple[int, str]] = [
     (1, "Repeat N Times"),
@@ -139,24 +127,22 @@ class MouseDiagram(QWidget):
 
     slotClicked = pyqtSignal(int)
 
-    # slot -> (nomor, nama, posisi pada gambar 400x240)
+    # key index -> (number, name, position on the 400x240 diagram)
     SPOTS: dict[int, tuple[int, str, tuple[float, float]]] = {
-        0: (1, "Left Click", (156, 150)),
-        1: (2, "Right Click", (48, 113)),
+        1: (1, "Left Click", (156, 150)),
+        0: (2, "Right Click", (48, 113)),
         2: (3, "Middle Click", (112, 100)),
-        7: (4, "Forward", (275, 118)),
-        6: (5, "Backward", (315, 92)),
-        3: (6, "DPI Button", (240, 188)),
-        4: (7, "Fire Button", (205, 62)),
-        16: (8, "Scroll Up", (150, 78)),
-        17: (9, "Scroll Down", (86, 128)),
+        3: (4, "Forward", (275, 118)),
+        4: (5, "Backward", (315, 92)),
+        5: (6, "DPI+", (240, 60)),
+        6: (7, "DPI-", (240, 188)),
     }
 
     def __init__(self, parent: QWidget | None = None):
         super().__init__(parent)
         self.setMinimumSize(480, 300)
         self.setMouseTracking(True)
-        self.pix = QPixmap(str(ASSETS_DIR / "g11_mouse_clean.png"))
+        self.pix = QPixmap(str(ASSETS_DIR / "g1_mouse_clean.png"))
         self.actions: dict[int, str] = {}
         self.selected = 0
         self._hover: int | None = None

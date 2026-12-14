@@ -3,11 +3,12 @@
 Sub-commands::
 
     status     print the configuration currently stored in the mouse
-    set        change DPI, report rate, LOD, debounce, lighting mode or fire speed
+    set        change DPI, report rate, LOD, debounce or sleep timers
     reset      restore factory defaults
     scroll     start/stop/restore the background helper (scroll speed + auto-click)
     probe      list hidraw nodes and their report descriptors
     monitor    dump raw input reports from a hidraw node
+    serve      run the LAN HTTP/UDP bridge for the Android companion app
 
 The GUI is a separate entry point: ``furycube-g1-hub``.
 """
@@ -20,20 +21,9 @@ import sys
 from . import __version__
 from .controller import G1Controller
 from .hid.descriptor import hexdump
-from .protocol import BUTTON_ACTIONS, LIGHT_MODES
+from .protocol import G1Settings
 
-#: (hardware slot, label) for the nine physical controls, in display order.
-_SLOT_NAMES: list[tuple[int, str]] = [
-    (0, "Left Click"),
-    (1, "Right Click"),
-    (2, "Middle Click"),
-    (7, "Forward (Side 1)"),
-    (6, "Backward (Side 2)"),
-    (3, "DPI Button"),
-    (4, "Fire Button"),
-    (16, "Scroll Up"),
-    (17, "Scroll Down"),
-]
+__all__ = ["build_parser", "main"]
 
 
 def _print_device(info, show_raw: bool) -> None:
@@ -42,17 +32,14 @@ def _print_device(info, show_raw: bool) -> None:
     print(f"  name : {info.name}")
     if info.phys:
         print(f"  phys : {info.phys}")
-    if info.is_ble_g11:
-        print("  note : Bluetooth LE mode reports a placeholder Microsoft VID/PID")
 
     for col in info.descriptor.collections:
-        mark = "  <-- vendor-defined" if col.vendor else ""
+        mark = "  <-- configuration channel" if col.vendor else ""
         print(f"  collection: {col}{mark}")
 
-    for kind in ("feature", "output", "input"):
+    for kind in ("output", "feature", "input"):
         for rep in info.descriptor.by_kind(kind):
-            mark = "  <-- configuration channel" if kind == "feature" else ""
-            print(f"  {kind:<7} report_id=0x{rep.report_id:02X} len={rep.length}{mark}")
+            print(f"  {kind:<7} report_id=0x{rep.report_id:02X} len={rep.length}")
 
     if show_raw:
         print(f"  report descriptor ({len(info.descriptor.raw)} bytes):")
@@ -60,35 +47,15 @@ def _print_device(info, show_raw: bool) -> None:
 
 
 def cmd_probe(args) -> int:
-    """List hidraw nodes (G1 only unless ``--all``)."""
-    from .hid.device import IS_LINUX, enumerate_devices
+    """List hidraw nodes (G1 only unless --all) and print their descriptors."""
+    from .hid.device import enumerate_devices
 
-    if not IS_LINUX:
-        print("probe needs Linux (/dev/hidraw*).", file=sys.stderr)
-        return 2
-
-    devices = enumerate_devices(only_g11=not args.all)
+    devices = enumerate_devices(only_g1=not args.all)
     if not devices:
-        print(
-            "No G1 detected.\n"
-            "Plug in the dongle, check `ls -l /dev/hidraw*`, and install the udev rule\n"
-            "(sudo ./packaging/install.sh) if the nodes are not readable.",
-            file=sys.stderr,
-        )
+        print("No FuryCube G1 detected.", file=sys.stderr)
         return 1
-
     for info in devices:
         _print_device(info, args.raw)
-
-    config = [d for d in devices if d.descriptor.by_kind("feature")]
-    print("=" * 72)
-    if config:
-        print("Nodes with feature reports (configuration channel candidates):")
-        for info in config:
-            longest = max(r.length for r in info.descriptor.by_kind("feature"))
-            print(f"  {info.path}  longest feature report = {longest} bytes")
-    else:
-        print("No feature reports found on the readable nodes.")
     return 0
 
 
@@ -102,41 +69,47 @@ def cmd_status(_args) -> int:
         print("error: FuryCube G1 not detected.", file=sys.stderr)
         return 1
     try:
+        header = ctrl.read_header()
         cfg = ctrl.read_from_device()
     except HidError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
 
+    link = "wired" if ctrl.link.wired else "2.4 GHz dongle"
+    version = b""
+    try:
+        version = ctrl.read_firmware_version()
+    except HidError:
+        pass
+
     print(
         f"Device         : {info.name} ({info.vendor_id:04x}:{info.product_id:04x}) @ {info.path}"
     )
+    print(f"Link           : {link}")
+    if version:
+        print(f"Firmware       : {version[1]:02x}.{version[2]:02x}.{version[3]:02x}")
+    state = "configured" if header["configured"] else "unconfigured (factory state)"
+    print(f"Config memory  : {state}")
+    if version and not header["configured"]:
+        print("  The mouse responds but holds no saved profile; the vendor app")
+        print("  behaves the same way until a profile is written to it.")
     print(f"Report rate    : {cfg.polling_rate_hz} Hz")
-    print(
-        f"Active DPI     : stage {cfg.active_dpi_stage} ({cfg.dpi_stages[cfg.active_dpi_stage - 1]} DPI)"
-    )
+    active = cfg.dpi_stages[cfg.active_stage]
+    print(f"Active DPI     : stage {cfg.active_stage + 1} ({active.x} x {active.y})")
     stages = ", ".join(
-        f"S{i + 1}:{dpi}{'' if on else '(off)'}"
-        for i, (dpi, on) in enumerate(zip(cfg.dpi_stages, cfg.dpi_enabled, strict=True))
+        f"S{i + 1}:{s.x}x{s.y}{'' if s.enabled else ' (off)'}" for i, s in enumerate(cfg.dpi_stages)
     )
     print(f"DPI stages     : {stages}")
     print(
-        f"Sensor         : LOD={cfg.lod_mm}mm  motion-sync={cfg.motion_sync}  "
-        f"angle-snap={cfg.angle_snap}  ripple={cfg.ripple_control}  debounce={cfg.debounce_ms}ms"
-    )
-    mode = LIGHT_MODES.get(cfg.light_mode, str(cfg.light_mode))
-    print(
-        f"Lighting       : {mode} (mode {cfg.light_mode})  rgb={cfg.light_color}  "
-        f"brightness={cfg.light_brightness}  speed={cfg.light_speed}"
+        f"Sensor         : LOD={cfg.lod_mm} mm  ripple={cfg.ripple_control}  "
+        f"linear-calibration={cfg.linear_calibration}  debounce={cfg.debounce_ms} ms"
     )
     print(
-        f"Sleep timers   : dim after {cfg.sleep_time_half_min * 0.5:.1f} min, deep sleep after {cfg.sleep_timer_min} min"
+        f"Sleep timers   : 2.4G {cfg.sleep_24g_idle_min}/{cfg.sleep_24g_deep_min} min, "
+        f"BLE {cfg.sleep_ble_idle_min}/{cfg.sleep_ble_deep_min} min"
     )
-    print("Buttons        :")
-    for slot, label in _SLOT_NAMES:
-        bid = cfg.buttons[slot]
-        name = BUTTON_ACTIONS.get(bid, ("Unknown", 0, 0, 0))[0]
-        extra = f" ({cfg.fire_delay_ms} ms)" if bid == 10 else ""
-        print(f"  slot {slot:2d} ({label:<17}) -> [{bid:2d}] {name}{extra}")
+    print(f"Macros         : {len(cfg.macros)} (device slots: {ctrl.link.macro_slots})")
+    ctrl.close()
     return 0
 
 
@@ -151,7 +124,9 @@ def cmd_reset(_args) -> int:
     except HidError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
-    print("The mouse was restored to factory defaults (buttons, scroll, DPI, sensor, lighting).")
+    finally:
+        ctrl.close()
+    print("The mouse was restored to factory defaults (DPI, sensor, timers).")
     return 0
 
 
@@ -162,36 +137,44 @@ def cmd_set(args) -> int:
 
     ctrl = G1Controller()
     try:
-        cfg = ctrl.read_from_device(ctrl.load_profile("Default"))
+        base = ctrl.load_profile("Default")
+    except FileNotFoundError:
+        base = G1Settings.default()
+    try:
+        cfg = ctrl.read_from_device(base)
     except HidError:
-        cfg = ctrl.load_profile("Default")
+        cfg = base
 
     if args.rate is not None:
         cfg.polling_rate_hz = args.rate
     if args.stage is not None:
-        cfg.active_dpi_stage = max(1, min(8, args.stage))
-        cfg.dpi_enabled[cfg.active_dpi_stage - 1] = True
+        cfg.active_stage = max(0, min(len(cfg.dpi_stages) - 1, args.stage - 1))
     if args.dpi is not None:
-        idx = cfg.active_dpi_stage - 1
-        cfg.dpi_stages[idx] = max(50, min(22000, args.dpi))
-        cfg.dpi_enabled[idx] = True
+        idx = cfg.active_stage
+        stage = cfg.dpi_stages[idx]
+        cfg.dpi_stages[idx] = type(stage)(x=args.dpi, y=args.dpi, enabled=stage.enabled)
     if args.lod is not None:
         cfg.lod_mm = args.lod
     if args.debounce is not None:
-        cfg.debounce_ms = max(4, min(50, args.debounce))
-    if args.light_mode is not None:
-        cfg.light_mode = max(0, min(11, args.light_mode))
-    if args.fire_delay is not None:
-        cfg.fire_delay_ms = max(10, min(250, round(args.fire_delay / 10) * 10))
-        args.include_buttons = True
+        cfg.debounce_ms = args.debounce
+    if args.sleep_24g is not None:
+        cfg.sleep_24g_deep_min = args.sleep_24g
+    if args.sleep_ble is not None:
+        cfg.sleep_ble_deep_min = args.sleep_ble
+    if args.ripple is not None:
+        cfg.ripple_control = args.ripple
+    if args.linear is not None:
+        cfg.linear_calibration = args.linear
 
     try:
-        ctrl.apply_to_device(cfg, include_buttons=args.include_buttons)
+        ctrl.apply_to_device(cfg)
         ctrl.save_profile("Default", cfg)
-        start_daemon(cfg.scroll_multiplier, cfg.fire_delay_ms if cfg.soft_fire else 0)
     except HidError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
+    finally:
+        ctrl.close()
+    start_daemon(cfg.scroll_multiplier, 0)
     print("Settings written to the FuryCube G1.")
     return 0
 
@@ -278,17 +261,16 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("reset", help="restore factory defaults")
     p.set_defaults(func=cmd_reset)
 
-    p = sub.add_parser("set", help="change DPI, report rate, LOD, debounce, lighting or fire speed")
-    p.add_argument("--dpi", type=int, help="DPI of the active stage (50..22000)")
-    p.add_argument("--stage", type=int, choices=range(1, 9), help="active DPI stage (1..8)")
+    p = sub.add_parser("set", help="change DPI, report rate, LOD, debounce or sleep timers")
+    p.add_argument("--dpi", type=int, help="DPI of the active stage (50..26000)")
+    p.add_argument("--stage", type=int, choices=range(1, 6), help="active DPI stage (1..5)")
     p.add_argument("--rate", type=int, choices=[125, 250, 500, 1000], help="report rate in Hz")
     p.add_argument("--lod", type=int, choices=[1, 2], help="lift-off distance in mm")
-    p.add_argument("--debounce", type=int, help="button debounce (4..50 ms)")
-    p.add_argument("--light-mode", type=int, choices=range(0, 12), help="lighting effect (0..11)")
-    p.add_argument(
-        "--fire-delay", type=int, help="time between auto-clicks (10..250 ms, lower = faster)"
-    )
-    p.add_argument("--include-buttons", action="store_true", help="also rewrite the button table")
+    p.add_argument("--debounce", type=int, choices=[6, 8, 12], help="button debounce in ms")
+    p.add_argument("--sleep-24g", type=int, help="2.4 GHz deep-sleep timer (minutes)")
+    p.add_argument("--sleep-ble", type=int, help="Bluetooth deep-sleep timer (minutes)")
+    p.add_argument("--ripple", action=argparse.BooleanOptionalAction, help="ripple control")
+    p.add_argument("--linear", action=argparse.BooleanOptionalAction, help="linear calibration")
     p.set_defaults(func=cmd_set)
 
     p = sub.add_parser(
@@ -313,7 +295,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.set_defaults(func=cmd_probe)
 
     p = sub.add_parser("monitor", help="dump raw input reports from a hidraw node")
-    p.add_argument("device", help="e.g. /dev/hidraw3")
+    p.add_argument("device", help="e.g. /dev/hidraw6")
     p.set_defaults(func=cmd_monitor)
 
     p = sub.add_parser("serve", help="run the LAN HTTP/UDP bridge for the Android companion app")

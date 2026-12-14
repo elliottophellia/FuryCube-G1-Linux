@@ -1,447 +1,191 @@
 """Constant lookup tables of the FuryCube G1 HID protocol.
 
-Every value here was reverse-engineered from the vendor application and
-verified against a live mouse. See ``docs/protocol.md``.
+Every value here was reverse-engineered from the vendor application
+(``G1 MOUSE.exe``, the Evision/acrox configuration suite) and cross-checked
+against live hardware. See ``docs/protocol.md``.
 
 Attributes:
-    DPI_REG_1_TO_300: DPI register byte for internal DPI indices 1..300.
-    DPI_REG_301_TO_320: DPI register byte for internal DPI indices 301..320.
-    POLLING_RATES_HZ: Polling-rate index (0..3) to Hz.
-    POLLING_RATE_CODES: Hz to ``(code, inverted_code)`` bytes of Report 0x06.
-    LIGHT_MODES: Lighting mode id (0..11) to display name.
-    BUTTON_ACTIONS: Button action id to ``(label, b0, b1, b2)``.
-    HID_KEYCODES: Key name to USB HID keyboard usage id.
-    HID_KEYNAMES: Reverse mapping of :data:`HID_KEYCODES`.
-    DEFAULT_BUTTON_IDS: Factory action id for each of the 18 hardware slots.
-    DEFAULT_DPI_VALUES: Factory DPI value of each of the 8 stages.
-    DEFAULT_DPI_ENABLED: Which of the 8 stages are enabled by default.
-    DEFAULT_DPI_COLORS: Factory RGB colour of each DPI stage.
+    VENDOR_ID: USB vendor id of the mouse platform (Evision Semiconductor).
+    PRODUCT_ID_WIRED: Product id when the mouse is on its USB cable.
+    PRODUCT_ID_DONGLE: Product id of the 2.4 GHz receiver.
+    REPORT_ID: HID report id of the 64-byte configuration channel.
+    CMD_MEMORY: Frame command byte for memory/configuration access.
+    SUBFN: Sub-function ids of the configuration protocol.
+    HEADER_SIZE: Length of the global configuration header.
+    HEADER_MAGIC: Magic value at offset 0 of a configured device.
+    HEADER_VALID: Validity flag stored in header byte 7.
+    PROFILE_SIZE: Length of one profile block (read with subfn 5).
+    PROFILE_STRIDE: Byte stride between profiles (subfn 5 reads).
+    SETTINGS_SIZE: Length of one settings block (written with subfn 6).
+    SETTINGS_STRIDE: Byte stride between profiles (subfn 6 writes).
+    MACRO_ENTRY: Bytes per macro slot in the macro table.
+    MACRO_SLOTS: Maximum number of macro slots (170 in the vendor app).
+    MACRO_TABLE_SIZE: Size of the macro slot table.
+    CHUNK_WIRED: Maximum payload bytes per frame over the cable.
+    CHUNK_24G: Maximum payload bytes per frame over 2.4 GHz.
+    SENSOR_MODELS: Sensor model id to display name (header bytes 9..10).
+    POLLING_RATES: Polling-rate index (0..3) to Hz; the device stores
+        ``4 - index``.
+    DEBOUNCE_MS: Debounce ("Anti-Shake") index to milliseconds.
+    LOD_MM: Lift-off distance ("Silent Altitude") index to millimetres.
+    SLEEP_MINUTES: Sleep-timer index to minutes.
+    KEY_KIND: Assignment kind nibble of the 57-entry key list.
+    DEFAULT_KEYS: Factory key assignments (``Mouse.json`` KeyList).
     SCHEMA_VERSION: Version of the on-disk profile format.
-    SOFT_FIRE_KEY: HID usage id (F24) used to emulate the Fire button.
 """
 
 from __future__ import annotations
 
-# DPI encoding tables (index 1..320), extracted from the vendor application's data section.
-DPI_REG_1_TO_300: tuple[int, ...] = (
-    1,
-    2,
-    3,
-    4,
-    5,
-    6,
-    8,
-    9,
-    10,
-    11,
-    12,
-    14,
-    15,
-    16,
-    17,
-    18,
-    19,
-    21,
-    22,
-    23,
-    24,
-    25,
-    27,
-    28,
-    29,
-    30,
-    31,
-    32,
-    34,
-    35,
-    36,
-    37,
-    38,
-    39,
-    41,
-    42,
-    43,
-    44,
-    45,
-    47,
-    48,
-    49,
-    50,
-    51,
-    52,
-    54,
-    55,
-    56,
-    57,
-    58,
-    59,
-    61,
-    62,
-    63,
-    64,
-    65,
-    67,
-    68,
-    69,
-    70,
-    71,
-    72,
-    74,
-    75,
-    76,
-    77,
-    78,
-    79,
-    81,
-    82,
-    83,
-    84,
-    85,
-    87,
-    88,
-    89,
-    90,
-    91,
-    92,
-    94,
-    95,
-    96,
-    97,
-    98,
-    99,
-    101,
-    102,
-    103,
-    104,
-    105,
-    107,
-    108,
-    109,
-    110,
-    111,
-    112,
-    114,
-    115,
-    116,
-    117,
-    118,
-    119,
-    121,
-    122,
-    123,
-    124,
-    125,
-    127,
-    128,
-    129,
-    130,
-    131,
-    132,
-    134,
-    135,
-    136,
-    137,
-    138,
-    139,
-    141,
-    142,
-    143,
-    144,
-    145,
-    147,
-    148,
-    149,
-    150,
-    151,
-    152,
-    154,
-    155,
-    156,
-    157,
-    158,
-    159,
-    161,
-    162,
-    163,
-    164,
-    165,
-    167,
-    168,
-    169,
-    170,
-    171,
-    172,
-    174,
-    175,
-    176,
-    177,
-    178,
-    179,
-    181,
-    182,
-    183,
-    184,
-    185,
-    187,
-    188,
-    189,
-    190,
-    191,
-    192,
-    194,
-    195,
-    196,
-    197,
-    198,
-    199,
-    201,
-    202,
-    203,
-    204,
-    205,
-    207,
-    208,
-    209,
-    210,
-    211,
-    212,
-    214,
-    215,
-    216,
-    217,
-    218,
-    219,
-    221,
-    222,
-    223,
-    224,
-    225,
-    227,
-    228,
-    229,
-    230,
-    231,
-    232,
-    234,
-    235,
-    118,
-    119,
-    121,
-    122,
-    123,
-    124,
-    125,
-    127,
-    128,
-    129,
-    130,
-    131,
-    132,
-    134,
-    135,
-    136,
-    137,
-    138,
-    139,
-    141,
-    142,
-    143,
-    144,
-    145,
-    147,
-    148,
-    149,
-    150,
-    151,
-    152,
-    154,
-    155,
-    156,
-    157,
-    158,
-    159,
-    161,
-    162,
-    163,
-    164,
-    165,
-    167,
-    168,
-    169,
-    170,
-    171,
-    172,
-    174,
-    175,
-    176,
-    177,
-    178,
-    179,
-    181,
-    182,
-    183,
-    184,
-    185,
-    187,
-    188,
-    189,
-    190,
-    191,
-    192,
-    194,
-    195,
-    196,
-    197,
-    198,
-    199,
-    201,
-    202,
-    203,
-    204,
-    205,
-    207,
-    208,
-    209,
-    210,
-    211,
-    212,
-    214,
-    215,
-    216,
-    217,
-    218,
-    219,
-    221,
-    222,
-    223,
-    224,
-    225,
-    227,
-    228,
-    229,
-    230,
-    231,
-    232,
-    234,
-    235,
+VENDOR_ID = 0x320F
+PRODUCT_ID_WIRED = 0x226E
+PRODUCT_ID_DONGLE = 0x226F
+
+# Older firmware recorded in the vendor DefaultData/Mouse.json.
+LEGACY_VENDOR_ID = 0x0C45
+
+#: hidraw nodes carrying these (usage page, usage) form the config channel.
+CONFIG_USAGE_PAGE = 0xFF1C
+CONFIG_USAGE = 0x92
+
+#: Interface 2 (usage page 0xFFEF) exposes the same version via a feature
+#: report; interface 0 carries it on report id 5.
+DIAG_USAGE_PAGE = 0xFFEF
+
+REPORT_ID = 0x04
+CMD_MEMORY = 0x04
+
+FRAME_SIZE = 64
+PAYLOAD_MAX = 55
+
+HEADER_SIZE = 34
+HEADER_MAGIC = 0x559A
+HEADER_VALID = 10
+SENSOR_OFFSET = 9
+MAX_DPI_OFFSET = 12
+
+PROFILE_SIZE = 86
+PROFILE_STRIDE = 128
+
+SETTINGS_SIZE = 21
+SETTINGS_STRIDE = 64
+
+MACRO_ENTRY = 3
+MACRO_SLOTS = 170
+MACRO_TABLE_SIZE = MACRO_ENTRY * MACRO_SLOTS
+MACRO_DETAIL_SIZE = MACRO_SLOTS
+
+#: The vendor app chunks at 56 bytes over the cable, counting the status
+#: byte at frame offset 7; the frame itself carries 55 payload bytes.
+CHUNK_WIRED = PAYLOAD_MAX
+CHUNK_24G = 24
+
+STATUS_OK = 0x00
+STATUS_ERR_IMAGE = 0xFE
+STATUS_ERR = 0xFF
+
+
+class SUBFN:
+    """Sub-function ids carried at frame byte 3."""
+
+    BEGIN = 0x01
+    COMMIT = 0x02
+    READ_HEADER = 0x03
+    WRITE_HEADER = 0x04
+    READ_REGION = 0x05
+    WRITE_SETTINGS = 0x06
+    READ_MACROS = 0x07
+    WRITE_REGION = 0x09
+    READ_REGION_BASE = 0x0B
+    READ_BLOCK = 0x1A
+    READ_MACRO_DETAIL = 0x1B
+    CONTROL = 0x1C
+    READY = 0xAA
+    FIRMWARE = 0x12
+
+
+SENSOR_MODELS: dict[int, str] = {
+    0x8905: "PAW3311",
+    0x3104: "PAW3327",
+}
+
+POLLING_RATES: tuple[int, ...] = (125, 250, 500, 1000)
+
+#: The vendor UI stores 4 - index in the settings/profile blocks, so a
+#: raw value of 1 is 1000 Hz and 4 is 125 Hz.
+POLLING_FROM_RAW: dict[int, int] = {4 - i: hz for i, hz in enumerate(POLLING_RATES)}
+
+DEBOUNCE_MS: tuple[int, ...] = (6, 8, 12)
+LOD_MM: tuple[int, ...] = (1, 2)
+SLEEP_MINUTES: tuple[int, ...] = (1, 2, 3, 5, 10, 15, 30)
+
+# Key assignment encodings from the vendor DefaultData/Mouse.json KeyList.
+# Each 24-bit assignment is (kind << 16) | (param << 8) | 0 in the JSON model;
+# the wire format splits it across the macro-table triplets.
+KEY_DISABLED = 0xA00000
+KEY_MOUSE = 0x10000  # mouse buttons: 0x100100 left, 0x100200 right, ...
+
+#: Factory key assignments (key index -> assignment). The G1 has 9 physical
+#: controls; the rest of the 57-entry list stays disabled.
+DEFAULT_KEYS: dict[int, int] = {
+    0: 0x100100,  # left
+    1: 0x100200,  # right
+    2: 0x100400,  # wheel
+    3: 0x100C00,  # DPI cycle
+    4: 0x100800,  # DPI shift
+    5: 0x130100,  # forward
+    6: 0x130200,  # backward
+    7: 0x130300,  # middle
+    8: 0xA04000,  # M-key
+    9: 0x168C01,  # keyboard combo
+    10: 0x147802,  # keyboard combo
+}
+
+DEFAULT_DPI_STAGES: tuple[tuple[int, int], ...] = (
+    (400, 400),
+    (800, 800),
+    (1600, 1600),
+    (3200, 3200),
+    (6400, 6400),
 )
-DPI_REG_301_TO_320: tuple[int, ...] = (
-    235,
-    118,
-    118,
-    119,
-    119,
-    121,
-    121,
-    122,
-    122,
-    123,
-    123,
-    124,
-    124,
-    125,
-    125,
-    127,
-    127,
-    128,
-    128,
-    129,
-)
+DEFAULT_ACTIVE_STAGE = 1
+DEFAULT_POLLING_RATE = 1000
+DEFAULT_DEBOUNCE = 6
+DEFAULT_LOD = 1
 
-POLLING_RATES_HZ: dict[int, int] = {
-    0: 125,
-    1: 250,
-    2: 500,
-    3: 1000,
-}
-POLLING_RATE_CODES: dict[int, tuple[int, int]] = {
-    125: (0x08, 0xF7),
-    250: (0x04, 0xFB),
-    500: (0x02, 0xFD),
-    1000: (0x01, 0xFE),
-}
+SCHEMA_VERSION = 2
 
-# The 12 official lighting modes (factory default = 7: Rainbow Wave).
-LIGHT_MODES: dict[int, str] = {
-    0: "LED Off",
-    1: "Static",
-    2: "Breathing",
-    3: "Neon",
-    4: "Color Breathing",
-    5: "Static Cycle",
-    6: "Mix Breathing",
-    7: "Rainbow Wave",
-    8: "Lightning",
-    9: "Static Mixed Color",
-    10: "Marquee",
-    11: "Marquee 2",
-}
-
-# Button action table: action id (``uVar3`` in the vendor application) ->
-# (label, b0, b1, b2), reverse-engineered from the vendor application.
-# IMPORTANT: id 0 is Disabled [0x01, 0x00, 0x00] and id 1 is Left Click
-# [0x02, 0x00, 0x00]; id 10 is Fire, 11 is Scroll Up [0x09] and 12 is
-# Scroll Down [0x0A].
-BUTTON_ACTIONS: dict[int, tuple[str, int, int, int]] = {
-    0: ("Disabled (Button Off)", 0x01, 0x00, 0x00),
-    1: ("Left Click", 0x02, 0x00, 0x00),
-    2: ("Right Click", 0x03, 0x00, 0x00),
-    3: ("Middle Click (Wheel)", 0x04, 0x00, 0x00),
-    4: ("Forward", 0x06, 0x00, 0x00),
-    5: ("Backward", 0x05, 0x00, 0x00),
-    6: ("DPI Cycle", 0x0D, 0x00, 0x00),
-    7: ("DPI +", 0x0E, 0x00, 0x00),
-    8: ("DPI -", 0x0F, 0x00, 0x00),
-    9: ("Double Click", 0x07, 0x00, 0x00),
-    10: ("Fire Button (Rapid Click)", 0x08, 0x00, 0x02),
-    11: ("Scroll Up", 0x09, 0x00, 0x00),
-    12: ("Scroll Down", 0x0A, 0x00, 0x00),
-    13: ("Tilt Left", 0x0B, 0x00, 0x00),
-    14: ("Tilt Right", 0x0C, 0x00, 0x00),
-    16: ("Custom Keyboard Shortcut", 0x11, 0x00, 0x04),
-    17: ("Macro", 0x12, 0x00, 0x00),
-    22: ("Easy Aim (Sniper DPI)", 0x10, 0x00, 0x03),
-    23: ("LED Loop", 0x29, 0x00, 0x03),
-    32: ("Cut (Ctrl+X)", 0x11, 0x01, 0x1B),
-    33: ("Copy (Ctrl+C)", 0x11, 0x01, 0x06),
-    34: ("Paste (Ctrl+V)", 0x11, 0x01, 0x19),
-    35: ("Open (Ctrl+O)", 0x11, 0x01, 0x12),
-    36: ("Save (Ctrl+S)", 0x11, 0x01, 0x16),
-    37: ("Find (Ctrl+F)", 0x11, 0x01, 0x09),
-    38: ("Redo (Ctrl+Y)", 0x11, 0x01, 0x1C),
-    39: ("Undo (Ctrl+Z)", 0x11, 0x01, 0x1D),
-    40: ("Select All (Ctrl+A)", 0x11, 0x01, 0x04),
-    41: ("Print (Ctrl+P)", 0x11, 0x01, 0x13),
-    42: ("Close Window (Alt+F4)", 0x11, 0x04, 0x3D),
-    43: ("Swap Windows (Alt+Tab)", 0x11, 0x04, 0x2B),
-    44: ("Show Desktop (Win+D)", 0x11, 0x08, 0x07),
-    45: ("Run Dialog (Win+R)", 0x11, 0x08, 0x15),
-    46: ("Lock Screen (Win+L)", 0x11, 0x08, 0x0F),
-    48: ("Zoom In (Ctrl++)", 0x11, 0x01, 0x2E),
-    49: ("Zoom Out (Ctrl+-)", 0x11, 0x01, 0x2D),
-    64: ("Media Player", 0x15, 0x00, 0x00),
-    65: ("Play / Pause", 0x18, 0x00, 0x00),
-    66: ("Media Stop", 0x19, 0x00, 0x00),
-    67: ("Previous Track", 0x16, 0x00, 0x00),
-    68: ("Next Track", 0x17, 0x00, 0x00),
-    69: ("Volume Up", 0x1B, 0x00, 0x00),
-    70: ("Volume Down", 0x1C, 0x00, 0x00),
-    71: ("Mute", 0x1A, 0x00, 0x00),
-    80: ("Browser Home", 0x25, 0x00, 0x00),
-    81: ("Browser Favorites", 0x11, 0x03, 0x12),
-    82: ("Browser Forward", 0x20, 0x00, 0x00),
-    83: ("Browser Backward", 0x21, 0x00, 0x00),
-    84: ("Browser Stop", 0x22, 0x00, 0x00),
-    85: ("Browser Refresh", 0x24, 0x00, 0x00),
-    86: ("Browser Search", 0x26, 0x00, 0x00),
-    87: ("Email", 0x1E, 0x00, 0x00),
-    88: ("Calculator", 0x1D, 0x00, 0x00),
-    89: ("My Computer", 0x23, 0x00, 0x00),
-}
-
-# Common USB HID keyboard usage ids for custom shortcuts and macros.
+#: HID keyboard usage ids used by macro/shortcut assignment (page 0x07).
 HID_KEYCODES: dict[str, int] = {
-    **{chr(ord("A") + i): 0x04 + i for i in range(26)},
+    "Ctrl": 0xE0,
+    "Shift": 0xE1,
+    "Alt": 0xE2,
+    "Super": 0xE3,
+    "A": 0x04,
+    "B": 0x05,
+    "C": 0x06,
+    "D": 0x07,
+    "E": 0x08,
+    "F": 0x09,
+    "G": 0x0A,
+    "H": 0x0B,
+    "I": 0x0C,
+    "J": 0x0D,
+    "K": 0x0E,
+    "L": 0x0F,
+    "M": 0x10,
+    "N": 0x11,
+    "O": 0x12,
+    "P": 0x13,
+    "Q": 0x14,
+    "R": 0x15,
+    "S": 0x16,
+    "T": 0x17,
+    "U": 0x18,
+    "V": 0x19,
+    "W": 0x1A,
+    "X": 0x1B,
+    "Y": 0x1C,
+    "Z": 0x1D,
     "1": 0x1E,
     "2": 0x1F,
     "3": 0x20,
@@ -453,7 +197,7 @@ HID_KEYCODES: dict[str, int] = {
     "9": 0x26,
     "0": 0x27,
     "Enter": 0x28,
-    "Escape": 0x29,
+    "Esc": 0x29,
     "Backspace": 0x2A,
     "Tab": 0x2B,
     "Space": 0x2C,
@@ -468,41 +212,31 @@ HID_KEYCODES: dict[str, int] = {
     ",": 0x36,
     ".": 0x37,
     "/": 0x38,
-    **{f"F{i}": 0x39 + i for i in range(1, 13)},
-    **{f"F{i}": 0x68 + i - 13 for i in range(13, 25)},
-    "PrintScreen": 0x46,
+    "Caps Lock": 0x39,
+    "F1": 0x3A,
+    "F2": 0x3B,
+    "F3": 0x3C,
+    "F4": 0x3D,
+    "F5": 0x3E,
+    "F6": 0x3F,
+    "F7": 0x40,
+    "F8": 0x41,
+    "F9": 0x42,
+    "F10": 0x43,
+    "F11": 0x44,
+    "F12": 0x45,
+    "Print Screen": 0x46,
+    "Scroll Lock": 0x47,
+    "Pause": 0x48,
     "Insert": 0x49,
     "Home": 0x4A,
-    "PageUp": 0x4B,
+    "Page Up": 0x4B,
     "Delete": 0x4C,
     "End": 0x4D,
-    "PageDown": 0x4E,
+    "Page Down": 0x4E,
     "Right": 0x4F,
     "Left": 0x50,
     "Down": 0x51,
     "Up": 0x52,
 }
 HID_KEYNAMES: dict[int, str] = {v: k for k, v in HID_KEYCODES.items()}
-
-# Factory layout of the 18 hardware button slots (from the vendor app's reset table):
-# 0:Left(1), 1:Right(2), 2:Middle(3), 3:DPI Cycle(6), 4:Fire(10), 5:Off(0),
-# 6:Backward(5), 7:Forward(4), 8..15:Off(0), 16:Scroll Up(11), 17:Scroll Down(12)
-DEFAULT_BUTTON_IDS: list[int] = [1, 2, 3, 6, 10, 0, 5, 4, 0, 0, 0, 0, 0, 0, 0, 0, 11, 12]
-
-DEFAULT_DPI_VALUES: list[int] = [800, 1600, 3200, 4800, 8000, 22000, 16000, 22000]
-DEFAULT_DPI_ENABLED: list[bool] = [True, True, True, True, True, True, False, False]
-DEFAULT_DPI_COLORS: list[tuple[int, int, int]] = [
-    (255, 0, 0),
-    (0, 255, 0),
-    (0, 0, 255),
-    (255, 255, 0),
-    (0, 255, 255),
-    (255, 0, 255),
-    (255, 64, 0),
-    (255, 255, 255),
-]
-
-SCHEMA_VERSION = 2
-# HID usage id of F24. The firmware's Fire button only sends a single click, so the
-# vendor app maps Fire to F24 instead and a host-side daemon repeats the clicks.
-SOFT_FIRE_KEY = 0x73
