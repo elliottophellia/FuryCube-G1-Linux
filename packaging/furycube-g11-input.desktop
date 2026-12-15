@@ -1,8 +1,0 @@
-[Desktop Entry]
-Type=Application
-Name=FuryCube G11 Input Helper
-Comment=Restores the G11 scroll-speed and fire auto-click helper at login
-Exec=furycube-g11 scroll restore
-Terminal=false
-NoDisplay=true
-X-GNOME-Autostart-enabled=true

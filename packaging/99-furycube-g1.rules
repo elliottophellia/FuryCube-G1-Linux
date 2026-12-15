@@ -1,0 +1,17 @@
+# FuryCube G1 - allow the logged-in user to configure the mouse without root.
+# Installed to /etc/udev/rules.d/ by packaging/install.sh
+
+# Wired mouse (320f:226e) and 2.4 GHz dongle (320f:226f): hidraw + raw USB
+KERNEL=="hidraw*", ATTRS{idVendor}=="320f", ATTRS{idProduct}=="226e", GROUP="plugdev", MODE="0660", TAG+="uaccess"
+SUBSYSTEM=="usb", ATTRS{idVendor}=="320f", ATTRS{idProduct}=="226e", GROUP="plugdev", MODE="0660", TAG+="uaccess"
+KERNEL=="hidraw*", ATTRS{idVendor}=="320f", ATTRS{idProduct}=="226f", GROUP="plugdev", MODE="0660", TAG+="uaccess"
+SUBSYSTEM=="usb", ATTRS{idVendor}=="320f", ATTRS{idProduct}=="226f", GROUP="plugdev", MODE="0660", TAG+="uaccess"
+
+# Bluetooth mode: the mouse pairs as a generic 3-mode device, so match by name
+KERNEL=="hidraw*", ATTRS{name}=="*3-mode*", GROUP="plugdev", MODE="0660", TAG+="uaccess"
+
+# evdev node of the pointer: needed by the scroll-speed helper
+SUBSYSTEM=="input", KERNEL=="event*", ATTRS{id/vendor}=="320f", GROUP="plugdev", MODE="0660", TAG+="uaccess"
+
+# Virtual uinput device created by the scroll-speed helper
+KERNEL=="uinput", GROUP="plugdev", MODE="0660"

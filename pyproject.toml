@@ -3,9 +3,9 @@ requires = ["setuptools>=68", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "furycube-g11"
+name = "furycube-g1"
 dynamic = ["version"]
-description = "Open-source Linux configuration tool for the FuryCube G11 gaming mouse (DPI, buttons, RGB, macros, auto-click) - reverse engineered from the vendor app."
+description = "Open-source Linux configuration tool for the FuryCube G1 gaming mouse (DPI, buttons, RGB, macros, auto-click) - reverse engineered from the vendor app."
 readme = "README.md"
 license = { text = "MIT" }
 requires-python = ">=3.10"
@@ -34,23 +34,23 @@ gui = ["PyQt6>=6.4"]
 dev = ["pytest>=7", "ruff>=0.4", "PyQt6>=6.4"]
 
 [project.scripts]
-furycube-g11 = "furycube_g11.cli:main"
-furycube-g11-hub = "furycube_g11.gui:main"
+furycube-g1 = "furycube_g1.cli:main"
+furycube-g1-hub = "furycube_g1.gui:main"
 
 [project.urls]
-Homepage = "https://github.com/DimNih/FuryCube-G11-Linux"
-Documentation = "https://github.com/DimNih/FuryCube-G11-Linux/tree/main/docs"
-Issues = "https://github.com/DimNih/FuryCube-G11-Linux/issues"
-Changelog = "https://github.com/DimNih/FuryCube-G11-Linux/blob/main/CHANGELOG.md"
+Homepage = "https://github.com/DimNih/FuryCube-G1-Linux"
+Documentation = "https://github.com/DimNih/FuryCube-G1-Linux/tree/main/docs"
+Issues = "https://github.com/DimNih/FuryCube-G1-Linux/issues"
+Changelog = "https://github.com/DimNih/FuryCube-G1-Linux/blob/main/CHANGELOG.md"
 
 [tool.setuptools.dynamic]
-version = { attr = "furycube_g11.__version__" }
+version = { attr = "furycube_g1.__version__" }
 
 [tool.setuptools.packages.find]
 where = ["src"]
 
 [tool.setuptools.package-data]
-furycube_g11 = ["assets/*.png"]
+furycube_g1 = ["assets/*.png"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

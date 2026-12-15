@@ -15,11 +15,9 @@ from PyQt6.QtWidgets import QApplication  # noqa: E402
 
 app = QApplication([])
 
-SHOTS = [
-    ("Buttons", ROOT / "docs/screenshots/android_buttons.png"),
-    ("Dashboard & Connect", ROOT / "docs/screenshots/android_home.png"),
-    ("RGB & Power", ROOT / "docs/screenshots/android_rgb.png"),
-]
+# Screenshots must be captured from the Android app first (scrcpy / emulator),
+# e.g. docs/screenshots/android_home.png, android_buttons.png, android_tune.png.
+SHOTS = []
 
 W, H = 2200, 1420
 canvas = QImage(W, H, QImage.Format.Format_ARGB32)
@@ -48,8 +46,8 @@ f2.setPixelSize(102)
 f2.setItalic(True)
 p.setFont(f2)
 p.setPen(ACCENT)
-p.drawText(x0 + w1, base + 8, "FuryCube G11")
-w2 = p.fontMetrics().horizontalAdvance("FuryCube G11")
+p.drawText(x0 + w1, base + 8, "FuryCube G1")
+w2 = p.fontMetrics().horizontalAdvance("FuryCube G1")
 
 f3 = QFont("Liberation Sans")
 f3.setLetterSpacing(QFont.SpacingType.AbsoluteSpacing, 4)

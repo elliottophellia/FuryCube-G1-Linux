@@ -1,63 +1,92 @@
 # How the protocol was reverse-engineered
 
 This page documents the method, so that the work can be reproduced, audited, and repeated for other
-FuryCube models. The result of the analysis is the [protocol reference](protocol.md).
+Evision/FuryCube mice. The result of the analysis is the [protocol reference](protocol.md).
 
 ## Legal and ethical notes
 
 * The goal is **interoperability**: letting an owner configure hardware they bought on an operating
   system the vendor does not support.
-* **No vendor code or binaries are redistributed.** Only facts about the wire protocol (report ids, byte
-  layouts, lookup values) and independently written code are published. The vendor installer, DLLs and
-  decompiler output stay on the analyst's machine (they are git-ignored).
-* Nothing here bypasses authentication, licensing or any protection; the mouse accepts these reports
+* **No vendor code or binaries are redistributed.** Only facts about the wire protocol (frame layout,
+  sub-function ids, byte layouts, lookup values) and independently written code are published. The
+  vendor installer, DLLs, IDA database and decompiler output stay on the analyst's machine (they are
+  git-ignored under `reference/`).
+* Nothing here bypasses authentication, licensing or any protection; the mouse accepts these frames
   from any host.
 
 ## Inputs
 
-| Artefact                                   | What it is                                              |
-| ------------------------------------------ | ------------------------------------------------------- |
-| `FURYCUBE_HUB_Setup_*.exe`                 | Inno Setup 6.1 installer of the vendor's Windows app    |
-| `app/FURYCUBE.exe` (≈ 930 KiB)             | MSVC + DuiLib GUI, contains all UI and protocol logic   |
-| `app/hiddriver_1..5.dll`                   | Thin wrappers over `HID.DLL` (`SetFeature`, `GetFeature`, `Hid_Read`, `Hid_Write`) |
-| `app/res/MS/MS_2/*.xml`, `res/lan/EN.xml`  | UI layout and strings of the G11 page (`MS_2`)          |
-| `Update.exe`                               | Firmware updater built on `hidapi.dll`                  |
-| Vendor WebHID page (`inputdrv.com`)        | Confirms feature set and device id                      |
+| Artefact | What it is |
+| ---------------------------------------- | --------------------------------------------- |
+| `G1 MOUSE.exe` (≈ 3 MiB, MSVC + DuiLib)  | Vendor Windows app for the G1 (Evision VS11M17A platform) |
+| `res/`, `Skin/` (XML)                    | UI layout (`mousedevice.xml`, `Mouse.json`) and language strings |
+| `hiddriver_*.dll`                        | Thin wrappers over `HID.DLL`; not needed — all I/O is in the exe |
+| Live hardware `320f:226e` / `320f:226f`  | Wired and 2.4 GHz dongle interfaces |
+
+The vendor app ships as an installable directory (no Inno Setup extraction needed); a copy lives in
+`reference/vendor/`, git-ignored.
 
 ## Method
 
-1. **Unpack** the installer with `innoextract` (no code is executed).
-2. **Static triage** with [`tools/analyze_pe.py`](../tools/analyze_pe.py): export/import tables and
-   strings. `hiddriver_*.dll` turned out to be trivial wrappers, so the protocol had to live in
-   `FURYCUBE.exe`.
-3. **Locate the G11 page.** UI strings (`ms_2_*`, `fire_click_*`, `light_*`) identified the `MS_2` /
-   `CMS_2_Page` class; its 91 member functions were decompiled with **Ghidra** (headless).
-4. **Follow the data.** For every UI control the handler was traced down to the function that fills a
-   report buffer, which gave the report ids, sizes, field offsets and checksum rule. Lookup tables
-   (DPI register bytes, button action codes) were read straight out of `.rdata`.
-5. **Verify on hardware** using only reads first, then writes of known-good values:
-   * `HIDIOCGRDESC` to map the dongle's four interfaces and find the vendor feature channel;
-   * write a report, then read it back through the query/`GetFeature` exchange and compare;
-   * `furycube-g11 monitor` / `evtest` to watch what each button really emits.
-6. **Encode what was learned as tests** (`tests/test_protocol.py`) so regressions are caught without
+1. **Static triage**: strings of `G1 MOUSE.exe` found the UI page names and the default-data block
+   (`DefaultData`) holding the factory profile. The DuiLib XML (`mousedevice.xml`, `Mouse.json`)
+   gave the button key list (`key_0` … `key_10`) and every UI label.
+2. **IDA Pro 9.4 (headless, `idat -A -S`)** scripts in `reference/analysis/ida_*.py`:
+   * locate the report builders by following the UI handlers (slider/slot callbacks) down to the
+     buffer writes;
+   * the key discovery: unlike previous models, the G1 builds **one 64-byte output report** that
+     carries a sub-function-selectable memory-access frame — there are no per-feature reports;
+   * read the frame layout straight out of the builder's stack initialization: command, 16-bit
+     little-endian sum checksum over bytes 3..63, sub-function, size, 16-bit offset, status, payload.
+3. **Sub-function map** from the call graph: `1` session begin, `2` commit, `3` read header,
+   `4` write header, `5` read region, `6` write settings, `7` macro table, `9` write region,
+   `0x1B` macro detail, `0xAA` readiness probe, `0x12` firmware version.
+4. **Verify on live hardware** with `reference/analysis/g1_protocol_probe.py`:
+   * enumerate `/dev/hidraw*`, parse report descriptors, and identify the config channel by the
+     vendor collection page `0xFF1C` usage `0x92` (interface 1);
+   * send the ready probe, open a session, read the header (magic `0x559A`) and the profile region;
+   * confirm the dongle forces the checksum high byte to `0xFF` in responses (frames still validate
+     because the checksum is only matched on writes);
+   * `furycube-g1 monitor` to watch input reports.
+5. **Encode what was learned as tests** (`tests/test_protocol.py`) so regressions are caught without
    hardware.
+
+## Limits of this analysis
+
+The frame protocol above was confirmed directly against the device (ready probe, header read,
+region reads, settings writes and the firmware read all behave as documented) **without** capturing
+the vendor application's own traffic:
+
+* `G1 MOUSE.exe` is a 32-bit PE, and this analysis host has no `wine32` loader (only `wine64`), so
+  the app cannot be launched under Wine here.
+* usbmon capture additionally requires root, and the unit under test is unconfigured — the vendor
+  app itself refuses to configure such units (message `0xD05(0)`), so a capture would show little
+  more than its read traffic.
+* Everything known about the write side therefore comes from the IDA analysis of the report
+  builders (call graph from each UI handler down to the frame construction), which has been
+  cross-checked against the live echo of every accepted frame.
+
+Capturing the vendor app on a machine with wine32 and root remains a useful sanity check for the
+write side, but it is not required for the reads this suite performs.
 
 ## Notable discoveries
 
 | Finding | How it surfaced |
 | ------- | --------------- |
-| `GetFeature` needs an `A0` query first, and the response header is one byte shorter than the write header | A direct read returned zeros; tracing the vendor reader showed the query + delay |
-| An idle mouse echoes the query instead of data | A "read" briefly produced an all-disabled button map; fixed by validating id and checksum |
-| *Disabled* = `01`, *Left Click* = `02` (not `00`/`01`) | Right click behaved as left click; the full action table in `.rdata` showed there is no slot shift |
-| Fire action sends one click only | `evtest` showed a single press/release per hold; solved with a software auto-click helper |
-| No scroll-speed register exists | Searched all report builders and UI strings; implemented as an input multiplier |
+| One report id `0x04` carries everything (no feature reports) | IDA showed a single builder used by every page |
+| Checksum is a 16-bit **sum**, not a CRC, over bytes 3..63 | Traced the checksum loop in the builder |
+| The vendor counts 56 payload bytes but the frame only carries 55 | A live write of 56 bytes was rejected; 55 succeeded |
+| Dongle answers with checksum high byte `0xFF` | Live captures; the parser must not enforce it on responses |
+| Some units have empty config memory and answer the ready probe with 0 | Live hardware + vendor app message `0xD05(0)`: the app itself refuses to configure such units |
+| TE firmware version 5.9.1 is readable from feature report id 5 on interface 0 | The only reliable probe on an unconfigured unit |
+| No RGB: there are no lighting sub-functions or tables | Confirmed in IDA (no lighting builders) and on hardware (no LEDs beyond the battery indicator) |
 
 ## Reproducing for another model
 
-1. Plug the device in, run `furycube-g11 probe --all --raw` and note VID/PID and feature reports.
-2. Unpack the vendor installer and look for the `MS_<n>` page whose strings match your model
-   (`option_device_<n>` in `main.xml`).
-3. Decompile that class and compare it with the G11 report builders; most models share the framing.
-4. Add the new constants to `protocol/` and open a pull request with a hardware report.
+1. Plug the device in, run `furycube-g1 probe --all --raw` and note VID/PID and the interfaces.
+2. Find the vendor page in the DuiLib XML (`mousedevice.xml`, `Mouse.json`) and the report builder
+   in IDA; Evision-family mice share this frame protocol.
+3. Map the sub-functions and table offsets the same way; the Python `protocol/` package isolates them.
+4. Add the new constants to `protocol/tables.py` and open a pull request with a hardware report.
 
-Tools used: `innoextract`, Ghidra (headless analyser), Python 3, `evtest`, `lsusb`.
+Tools used: IDA Pro 9.4 (headless), Python 3, `evtest`, `lsusb`.

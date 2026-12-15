@@ -2,7 +2,7 @@
 
 ## Scope
 
-`furycube-g11` communicates locally with your USB/Bluetooth mouse via Linux `hidraw` and `uinput`. It does not open network ports or collect telemetry.
+`furycube-g1` communicates locally with your USB/Bluetooth mouse via Linux `hidraw` and `uinput`. It does not open network ports or collect telemetry.
 
 ## Hardware safety
 

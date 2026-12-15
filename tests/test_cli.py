@@ -2,8 +2,8 @@
 
 import pytest
 
-from furycube_g11 import __version__
-from furycube_g11.cli import build_parser
+from furycube_g1 import __version__
+from furycube_g1.cli import build_parser
 
 
 def test_version_flag(capsys):
@@ -13,10 +13,8 @@ def test_version_flag(capsys):
 
 
 def test_set_arguments():
-    args = build_parser().parse_args(
-        ["set", "--dpi", "1600", "--rate", "1000", "--fire-delay", "10"]
-    )
-    assert (args.dpi, args.rate, args.fire_delay) == (1600, 1000, 10)
+    args = build_parser().parse_args(["set", "--dpi", "1600", "--rate", "1000"])
+    assert (args.dpi, args.rate) == (1600, 1000)
 
 
 def test_invalid_rate_rejected():

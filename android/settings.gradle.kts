@@ -20,6 +20,6 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "FuryCubeG11Android"
+rootProject.name = "FuryCubeG1Android"
 include(":app")
 

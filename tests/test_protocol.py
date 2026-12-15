@@ -1,186 +1,222 @@
-"""Tests for the pure-Python G11 protocol codec (no hardware needed)."""
+"""Tests for the pure-Python G1 protocol codec (no hardware needed)."""
 
 import pytest
 
-from furycube_g11.protocol import (
-    BUTTON_ACTIONS,
-    DEFAULT_BUTTON_IDS,
-    G11Settings,
+from furycube_g1.protocol import (
+    CHUNK_WIRED,
+    HEADER_MAGIC,
+    HEADER_SIZE,
+    PRODUCT_ID_DONGLE,
+    PRODUCT_ID_WIRED,
+    PROFILE_SIZE,
+    SUBFN,
+    VENDOR_ID,
+    G1Settings,
     MacroDef,
     MacroStep,
-    build_button_map_packet,
-    build_dpi_sensor_packet,
-    build_light_debounce_packet,
-    build_macro_packets,
-    build_move_wake_packet,
-    build_polling_rate_packet,
-    build_query_packet,
-    build_sync_packet,
-    checksum16_be,
-    decode_dpi_bytes,
-    dpi_to_index,
-    encode_dpi_index,
-    index_to_dpi,
-    parse_button_map_response,
-    parse_dpi_sensor_response,
-    parse_light_response,
-    parse_polling_rate_response,
+    build_begin_frame,
+    build_commit_frame,
+    build_read_profile_frames,
+    build_ready_frame,
+    build_write_header_frame,
+    checksum16,
+    decode_frame,
+    encode_frame,
+    frames_for_region,
+    parse_global_header,
+    parse_profile_block,
+    parse_settings_block,
+    parse_status_response,
     parse_telemetry_report,
 )
+from furycube_g1.protocol.tables import STATUS_OK
 
 
-def get_feature_view(pkt: bytes) -> bytes:
-    """Turn a SetFeature packet into what GetFeature returns (2-byte header)."""
-    return bytes([pkt[0], pkt[1]]) + pkt[3:]
+def response(
+    subfn: int, status: int = STATUS_OK, payload: bytes = b"", size: int = 0, offset: int = 0
+) -> bytes:
+    """Build a device response report (report id included)."""
+    frame = bytearray(encode_frame(subfn, size=size, offset=offset, payload=payload))
+    total = checksum16(frame[:1] + frame[1:])
+    frame[1] = total & 0xFF
+    frame[2] = (total >> 8) & 0xFF
+    # responses carry their own status byte
+    raw = bytes([4]) + bytes(frame)
+    raw = bytearray(raw)
+    raw[1 + 7] = status
+    return bytes(raw)
 
 
-class TestDpiEncoding:
-    def test_index_conversion(self):
-        assert dpi_to_index(50) == 1
-        assert dpi_to_index(800) == 16
-        assert dpi_to_index(10000) == 200
-        assert dpi_to_index(10100) == 201
-        assert dpi_to_index(22000) == 320
-
-    @pytest.mark.parametrize("dpi", [50, 400, 800, 1600, 3200, 10000, 12000, 22000])
-    def test_roundtrip(self, dpi):
-        idx = dpi_to_index(dpi)
-        assert index_to_dpi(idx) == dpi
-        assert decode_dpi_bytes(*encode_dpi_index(idx)) == dpi
+def header_response(header: bytes) -> bytes:
+    return response(SUBFN.READ_HEADER, payload=header, size=HEADER_SIZE)
 
 
-class TestPackets:
-    def test_sync_and_query(self):
-        assert build_sync_packet() == bytes([0x0C, 0x0A, 0x01, 0xFE, 0x01, 0xFE, 0, 0, 0, 0])
-        assert build_query_packet(0x04, 0x38, 1) == bytes([0xA0, 0x04, 0x38, 0x01, 0, 0, 0, 0])
+class TestFrameCodec:
+    def test_checksum_covers_payload_section(self):
+        frame = encode_frame(SUBFN.READ_HEADER, size=34, offset=0)
+        assert checksum16(frame) == frame[1] | (frame[2] << 8)
+        assert checksum16(frame) == sum(frame[3:64]) & 0xFFFF
 
-    def test_dpi_sensor_roundtrip(self):
-        cfg = G11Settings(
-            dpi_stages=[400, 800, 1600, 3200, 6400, 12000, 16000, 22000],
-            active_dpi_stage=3,
-            lod_mm=2,
-            angle_snap=True,
-            ripple_control=True,
-            motion_sync=True,
-        )
-        pkt = build_dpi_sensor_packet(cfg)
-        assert len(pkt) == 56
-        assert pkt[:3] == b"\x04\x38\x01"
-        assert pkt[3] == 0x11 and pkt[4] == 0x11
-        assert (pkt[50], pkt[51]) == checksum16_be(pkt[:50], start=3)
-        parsed = parse_dpi_sensor_response(get_feature_view(pkt))
-        assert parsed.lod_mm == 2
-        assert parsed.angle_snap and parsed.ripple_control and parsed.motion_sync
-        assert parsed.active_dpi_stage == 3
-        assert parsed.dpi_stages == cfg.dpi_stages
+    def test_header_fields(self):
+        frame = encode_frame(SUBFN.READY)
+        assert frame[0] == 0x04
+        assert frame[3] == SUBFN.READY
+        assert len(frame) == 63
 
-    def test_light_roundtrip(self):
-        cfg = G11Settings(
-            light_mode=1,
-            light_color=(10, 20, 30),
-            light_brightness=7,
-            light_speed=5,
-            debounce_ms=12,
-            sleep_timer_min=10,
-            sleep_time_half_min=4,
-        )
-        pkt = build_light_debounce_packet(cfg)
-        assert len(pkt) == 15 and pkt[:3] == b"\x05\x0f\x01"
-        assert (pkt[11], pkt[12]) == checksum16_be(pkt[:11], start=3)
-        parsed = parse_light_response(get_feature_view(pkt))
-        assert (parsed.light_mode, parsed.light_color) == (1, (10, 20, 30))
-        assert (parsed.light_brightness, parsed.light_speed) == (7, 5)
-        assert (parsed.debounce_ms, parsed.sleep_time_half_min, parsed.sleep_timer_min) == (
-            12,
-            4,
-            10,
-        )
-
-    def test_factory_light_capture_decodes(self):
-        # Captured from a real G11: Rainbow Wave, 1 min dim timer, 10 min deep sleep.
-        resp = bytes.fromhex("050f70 03 a8 c0 c9 f9 3c 04 03 dd 00 00 00".replace(" ", ""))
-        parsed = parse_light_response(resp)
-        assert parsed.light_mode == 7
-
-    def test_polling_rate_and_move_wake(self):
-        assert build_polling_rate_packet(1000) == bytes([0x06, 0x09, 0x01, 0x01, 0xFE, 0, 0, 0, 0])
-        assert build_polling_rate_packet(125) == bytes([0x06, 0x09, 0x01, 0x08, 0xF7, 0, 0, 0, 0])
-        assert parse_polling_rate_response(bytes([0x06, 0x09, 0x01, 0xFE])) == (1000, 0)
-        assert build_move_wake_packet(True) == bytes([0x07, 0x08, 0x00, 0xFF, 0x01, 0xFE, 0, 0])
+    def test_rejects_oversize_payload(self):
         with pytest.raises(ValueError):
-            build_polling_rate_packet(333)
+            encode_frame(SUBFN.READY, payload=b"\x00" * 56)
+
+    def test_decode_roundtrip(self):
+        frame = encode_frame(SUBFN.READ_REGION, size=12, offset=0x1234, payload=b"abc")
+        out = decode_frame(bytes([4]) + frame)
+        assert out["cmd"] == 0x04
+        assert out["subfn"] == SUBFN.READ_REGION
+        assert out["size"] == 12
+        assert out["offset"] == 0x1234
+        assert out["payload"][:3] == b"abc"
 
 
-class TestButtonMap:
-    def test_factory_table(self):
-        pkt = build_button_map_packet(DEFAULT_BUTTON_IDS, fire_delay_ms=20)
-        assert len(pkt) == 59 and pkt[:3] == b"\x08\x3b\x01"
-        assert pkt[3:6] == b"\x02\x00\x00"  # slot 0  Left Click
-        assert pkt[6:9] == b"\x03\x00\x00"  # slot 1  Right Click
-        assert pkt[15:18] == b"\x08\x00\x02"  # slot 4  Fire, 20 ms
-        assert pkt[51:54] == b"\x09\x00\x00"  # slot 16 Scroll Up
-        assert pkt[54:57] == b"\x0a\x00\x00"  # slot 17 Scroll Down
-        assert (pkt[57], pkt[58]) == (0x00, 0x47)
-        assert parse_button_map_response(get_feature_view(pkt)).buttons == DEFAULT_BUTTON_IDS
+class TestRegionChunking:
+    def test_single_chunk(self):
+        frames = frames_for_region(SUBFN.WRITE_REGION, 20, 0x40, CHUNK_WIRED)
+        assert len(frames) == 1
+        out = decode_frame(bytes([4]) + frames[0])
+        assert out["size"] == 20
+        assert out["offset"] == 0x40
 
-    def test_disabled_is_not_left_click(self):
-        # Regression: id 0 encodes to 0x01 (Disabled); Left Click is id 1 -> 0x02.
-        assert BUTTON_ACTIONS[0][1] == 0x01
-        assert BUTTON_ACTIONS[1][1] == 0x02
+    def test_splits_at_link_limit(self):
+        frames = frames_for_region(SUBFN.READ_REGION, 56, 0, CHUNK_WIRED)
+        assert len(frames) == 2
+        offsets = [decode_frame(bytes([4]) + f)["offset"] for f in frames]
+        assert offsets == [0, 55]
 
-    def test_fire_delay_shortcut_and_macro(self):
-        ids = [1, 2, 3, 6, 10, 0, 5, 4, 0, 0, 0, 0, 0, 0, 0, 0, 16, 17]
-        pkt = build_button_map_packet(ids, 10, shortcuts={16: (0x01, 0x0B)}, button_macros={17: 3})
-        assert pkt[15:18] == b"\x08\x00\x01"
-        assert pkt[51:54] == b"\x11\x01\x0b"
-        assert pkt[54:57] == b"\x12\x00\x03"
-        parsed = parse_button_map_response(get_feature_view(pkt))
-        assert parsed.fire_delay_ms == 10
-        assert parsed.shortcuts[16] == (1, 0x0B)
-        assert parsed.button_macros[17] == 3
+    def test_24g_uses_smaller_chunks(self):
+        frames = frames_for_region(SUBFN.READ_REGION, 100, 0, 24)
+        assert len(frames) == 5
 
-    def test_soft_fire_uses_f24(self):
-        pkt = build_button_map_packet(DEFAULT_BUTTON_IDS, 20, soft_fire=True)
-        assert pkt[15:18] == b"\x11\x00\x73"
-        assert parse_button_map_response(get_feature_view(pkt)).soft_fire
-
-    def test_bad_checksum_rejected(self):
-        pkt = bytearray(build_button_map_packet(DEFAULT_BUTTON_IDS))
-        pkt[58] ^= 0xFF
+    def test_payload_must_cover_size(self):
         with pytest.raises(ValueError):
-            parse_button_map_response(get_feature_view(bytes(pkt)))
+            frames_for_region(SUBFN.WRITE_REGION, 10, 0, 56, payload=b"short")
 
-    def test_echo_of_query_rejected(self):
-        # An idle mouse echoes the 0xA0 query instead of data; it must not be parsed as buttons.
+
+class TestProtocolFrames:
+    def test_session_frames(self):
+        begin = decode_frame(bytes([4]) + build_begin_frame())
+        commit = decode_frame(bytes([4]) + build_commit_frame())
+        ready = decode_frame(bytes([4]) + build_ready_frame())
+        assert begin["subfn"] == SUBFN.BEGIN
+        assert commit["subfn"] == SUBFN.COMMIT
+        assert ready["subfn"] == SUBFN.READY
+        assert ready["size"] == 0
+
+    def test_header_frame_carries_payload(self):
+        header = bytes([0x9A, 0x55]) + b"\x00" * 5 + bytes([3, 0, 10, 0]) + bytes(23)
+        frame = build_write_header_frame(header)
+        out = decode_frame(bytes([4]) + frame)
+        assert out["subfn"] == SUBFN.WRITE_HEADER
+        assert out["size"] == HEADER_SIZE
+        assert out["payload"][:2] == b"\x9a\x55"
+
+    def test_header_frame_size_checked(self):
         with pytest.raises(ValueError):
-            parse_button_map_response(bytes([0xA0, 0x08]) + bytes(57))
+            build_write_header_frame(b"\x00" * 33)
 
 
-class TestMacroAndTelemetry:
-    def test_macro_chunks(self):
-        macro = MacroDef(steps=[MacroStep(4, True, 20), MacroStep(4, False, 300)])
-        chunks = build_macro_packets(1, macro)
-        assert len(chunks) == 3
-        assert all(len(c) == 64 and c[0] == 0x09 and c[2] == 1 for c in chunks)
-        assert [c[3] for c in chunks] == [0, 1, 2]
+class TestParsers:
+    def test_header_parse(self):
+        raw = bytearray(HEADER_SIZE)
+        raw[0], raw[1] = 0x9A, 0x55  # little-endian magic
+        raw[5] = 7  # macro slots
+        raw[7] = 10  # valid flag
+        raw[9], raw[10] = 0x05, 0x89  # sensor model 0x8905
+        raw[12], raw[13] = 0x10, 0x27  # max dpi 10000
+        header = parse_global_header(header_response(bytes(raw)))
+        assert header.configured
+        assert header.magic == HEADER_MAGIC
+        assert header.macro_slots == 7
+        assert header.sensor_model == 0x8905
+        assert header.max_dpi == 10000
 
-    def test_telemetry_dpi_stage(self):
-        assert parse_telemetry_report(bytes([3, 0x77, 0x10, 4, 0])).active_dpi_stage == 4
+    def test_unconfigured_header(self):
+        header = parse_global_header(header_response(bytes(HEADER_SIZE)))
+        assert not header.configured
+        assert header.magic == 0
 
-    def test_telemetry_ignores_noise(self):
-        assert parse_telemetry_report(b"\x01\x02") is None
+    def test_status_response_validates_subfn(self):
+        from furycube_g1.protocol import ProtocolError
+
+        with pytest.raises(ProtocolError):
+            parse_status_response(response(SUBFN.COMMIT), SUBFN.BEGIN)
+
+    def test_status_response_raises_on_device_error(self):
+        from furycube_g1.protocol import ProtocolError
+
+        bad = response(SUBFN.READY, status=0xFF)
+        with pytest.raises(ProtocolError):
+            parse_status_response(bad, SUBFN.READY)
+
+    def test_settings_block(self):
+        blob = bytearray(21)
+        blob[3] = 1  # 4 - 1 -> 1000 Hz
+        blob[0] = 2
+        parsed = parse_settings_block(bytes(blob))
+        assert parsed["polling_index"] == 3
+        assert parsed["profile"] == 2
+
+    def test_profile_block_reassembly(self):
+        profiles = build_read_profile_frames(1, CHUNK_WIRED)
+        assert len(profiles) == 2  # 86 bytes at 56-byte chunks
+        chunks = [
+            response(
+                SUBFN.READ_REGION,
+                payload=bytes(55),
+                size=55,
+                offset=128 + 55 * k,
+            )
+            for k in range(2)
+        ]
+        blob = parse_profile_block(chunks[:1] + chunks[1:])
+        assert len(blob) == PROFILE_SIZE
+
+    def test_telemetry_events(self):
+        ev = parse_telemetry_report(bytes([0x02, 0x01, 0x10]))
+        assert ev is not None and ev.kind == "profile" and ev.index == 1
+
+    def test_telemetry_ignores_other_usages(self):
+        assert parse_telemetry_report(bytes([0x02, 0x38, 0x02])) is None
 
 
-class TestSettings:
-    def test_dict_roundtrip(self):
-        cfg = G11Settings(scroll_multiplier=5, fire_delay_ms=10, polling_rate_hz=500)
-        back = G11Settings.from_dict(cfg.to_dict())
-        assert back.to_dict() == cfg.to_dict()
+class TestSettingsModel:
+    def test_defaults(self):
+        cfg = G1Settings()
+        assert len(cfg.dpi_stages) == 5
+        assert cfg.dpi_stages[0].x == 400
+        assert cfg.polling_rate_hz == 1000
+        assert cfg.debounce_ms in (6, 8, 12)
 
-    def test_v1_profile_is_migrated(self):
-        cfg = G11Settings.from_dict({"buttons": [0, 52, 2, 3, 4, 5, 6, 7]})
-        assert cfg.buttons == DEFAULT_BUTTON_IDS
+    def test_json_roundtrip(self):
+        cfg = G1Settings(
+            profile=2, active_stage=1, macros=[MacroDef(name="m", steps=[MacroStep(0x04)])]
+        )
+        clone = G1Settings.from_dict(cfg.to_dict())
+        assert clone == cfg
 
-    def test_always_one_stage_enabled(self):
-        cfg = G11Settings.from_dict({"dpi_enabled": [False] * 8})
-        assert any(cfg.dpi_enabled)
+    def test_rejects_six_stages(self):
+        from furycube_g1.protocol.models import DpiStage
+
+        with pytest.raises(ValueError):
+            G1Settings(dpi_stages=[DpiStage() for _ in range(6)])
+
+    def test_clamps_invalid_enums(self):
+        cfg = G1Settings(polling_rate_hz=999, debounce_ms=7, lod_mm=3)
+        assert cfg.polling_rate_hz == 1000
+        assert cfg.debounce_ms == 6
+        assert cfg.lod_mm == 1
+
+
+class TestDeviceIdentities:
+    def test_known_pids(self):
+        assert VENDOR_ID == 0x320F
+        assert PRODUCT_ID_WIRED == 0x226E
+        assert PRODUCT_ID_DONGLE == 0x226F

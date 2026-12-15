@@ -9,31 +9,31 @@ import urllib.request
 
 import pytest
 
-from furycube_g11.bridge import create_bridge_server
-from furycube_g11.controller import G11Controller
-from furycube_g11.protocol import G11Settings
+from furycube_g1.bridge import create_bridge_server
+from furycube_g1.controller import G1Controller
+from furycube_g1.protocol import G1Settings
 
 
-class FakeController(G11Controller):
+class FakeController(G1Controller):
     """In-memory fake controller to test bridge routes cleanly."""
 
     def __init__(self, tmp_path):
         super().__init__(config_dir=tmp_path)
-        self.hardware_cfg = G11Settings()
+        self.hardware_cfg = G1Settings()
         self.apply_calls = 0
 
     def detect(self):
         return None
 
     def read_from_device(self, base_cfg=None):
-        return G11Settings.from_dict(self.hardware_cfg.to_dict())
+        return G1Settings.from_dict(self.hardware_cfg.to_dict())
 
-    def apply_to_device(self, cfg, include_buttons=True):
-        self.hardware_cfg = G11Settings.from_dict(cfg.to_dict())
+    def apply_to_device(self, cfg):
+        self.hardware_cfg = G1Settings.from_dict(cfg.to_dict())
         self.apply_calls += 1
 
     def factory_reset_device(self):
-        self.hardware_cfg = G11Settings(soft_fire=False)
+        self.hardware_cfg = G1Settings.default()
         return self.hardware_cfg
 
 
@@ -73,18 +73,17 @@ def test_health_and_pin_enforcement(live_bridge):
 
 def test_apply_sync_and_reset_roundtrip(live_bridge):
     base, ctrl = live_bridge
-    cfg = G11Settings(active_dpi_stage=4, polling_rate_hz=500, light_mode=3, fire_delay_ms=10)
+    cfg = G1Settings(active_stage=3, polling_rate_hz=500)
     status, applied = _req(f"{base}/api/v1/apply", method="POST", body={"settings": cfg.to_dict()})
     assert status == 200
     assert applied["ok"] is True
     assert ctrl.apply_calls == 1
     assert ctrl.hardware_cfg.polling_rate_hz == 500
-    assert "report_0x08" in applied["packets"]
+    assert "settings" in applied["packets"]
 
     status, synced = _req(f"{base}/api/v1/sync", method="POST", body={})
     assert status == 200
-    assert synced["settings"]["active_dpi_stage"] == 4
-    assert synced["settings"]["fire_delay_ms"] == 10
+    assert synced["settings"]["active_stage"] == 3
 
     status, reset_res = _req(f"{base}/api/v1/reset", method="POST", body={})
     assert status == 200

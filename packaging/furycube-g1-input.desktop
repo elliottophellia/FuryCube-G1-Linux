@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=FuryCube G1 Input Helper
+Comment=Restores the G1 scroll-speed helper at login
+Exec=furycube-g1 scroll restore
+Terminal=false
+NoDisplay=true
+X-GNOME-Autostart-enabled=true

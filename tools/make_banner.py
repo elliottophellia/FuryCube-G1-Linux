@@ -16,16 +16,16 @@ from PyQt6.QtCore import QRectF, Qt  # noqa: E402
 from PyQt6.QtGui import QColor, QFont, QImage, QPainter, QPen  # noqa: E402
 from PyQt6.QtWidgets import QApplication  # noqa: E402
 
-from furycube_g11.controller import G11Controller  # noqa: E402
-from furycube_g11.gui import FuryCubeHubWindow  # noqa: E402
-from furycube_g11.gui.theme import PRO_STYLESHEET  # noqa: E402
+from furycube_g1.controller import G1Controller  # noqa: E402
+from furycube_g1.gui import FuryCubeHubWindow  # noqa: E402
+from furycube_g1.gui.theme import PRO_STYLESHEET  # noqa: E402
 
 app = QApplication([])
 app.setStyleSheet(PRO_STYLESHEET)
-win = FuryCubeHubWindow(G11Controller(Path(tempfile.mkdtemp())), auto_sync=False)
+win = FuryCubeHubWindow(G1Controller(Path(tempfile.mkdtemp())), auto_sync=False)
 win.resize(1120, 720)
 win.show()
-win._select_slot(0)
+win.key_combo.setCurrentIndex(0)
 app.processEvents()
 shot = win.grab().toImage()
 
@@ -60,8 +60,8 @@ f2.setPixelSize(122)
 f2.setItalic(True)
 p.setFont(f2)
 p.setPen(ACCENT)
-p.drawText(x0 + w1, base + 8, "FuryCube G11")
-w2 = p.fontMetrics().horizontalAdvance("FuryCube G11")
+p.drawText(x0 + w1, base + 8, "FuryCube G1")
+w2 = p.fontMetrics().horizontalAdvance("FuryCube G1")
 
 # Small "LINUX" label with a hairline rule
 f3 = spaced(QFont("Liberation Sans"), 14)

@@ -4,11 +4,11 @@ plugins {
 }
 
 android {
-    namespace = "com.dimnih.furycubeg11"
+    namespace = "com.dimnih.furycubeg1"
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "com.dimnih.furycubeg11"
+        applicationId = "com.dimnih.furycubeg1"
         minSdk = 26
         targetSdk = 35
         versionCode = 2
